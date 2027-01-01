@@ -1,0 +1,124 @@
+namespace memento
+
+// Coordinates are local to the available AppKit grid, measured from bottom left.
+@derive(Copy)
+priv struct DesktopGrid {
+    priv columns: i32
+    priv pitch: f64
+    priv left: f64
+    priv top: f64
+    priv diameter: f64
+}
+
+priv fn desktop_grid(count: i32, width: f64, height: f64, spacing: f64, size: f64) -> DesktopGrid {
+    let w = std.num.max(1.0, width)
+    let h = std.num.max(1.0, height)
+    let cols = std.num.clamp((count.to_f64() * w / h).sqrt().to_i32(), 26, count)
+    let rows = (count + cols - 1) / cols
+    let ideal = std.num.min(w / (cols + 1).to_f64(), h / (rows + 1).to_f64())
+    let fit_x = std.num.max(1.0, w - 16.0) / (cols - 1).to_f64()
+    let fit_y = std.num.max(1.0, h - 16.0) / std.num.max(1, rows - 1).to_f64()
+    let pitch = std.num.min(ideal * std.num.clamp(spacing, 0.72, 1.4), std.num.min(fit_x, fit_y))
+    let diameter = std.num.min(pitch * 0.82, std.num.max(2.0, pitch * 0.48 * std.num.clamp(size, 0.6, 1.45)))
+    DesktopGrid { columns: cols, pitch, diameter,
+        left: (w - (cols - 1).to_f64() * pitch) / 2.0,
+        top: (h + (rows - 1).to_f64() * pitch) / 2.0 }
+}
+
+priv fn desktop_hit(grid: DesktopGrid, count: i32, x: f64, y: f64) -> i32 {
+    let col = ((x - grid.left) / grid.pitch + 0.5).floor()
+    let row = ((grid.top - y) / grid.pitch + 0.5).floor()
+    if col < 0.0 || col >= grid.columns.to_f64() || row < 0.0 || row >= count.to_f64() { return -1 }
+    let index = row.to_i32() * grid.columns + col.to_i32()
+    if index < count { index } else { -1 }
+}
+
+@export("mm_desktop_hit")
+pub fn mm_desktop_hit(span: i32, width: f64, height: f64, spacing: f64, x: f64, y: f64) -> i32 {
+    if validate(0, span) != 0 || x < 0.0 || y < 0.0 || x > width || y > height { return -1 }
+    let count = weeks(span)
+    desktop_hit(desktop_grid(count, width, height, spacing, 1.0), count, x, y)
+}
+
+// A negative clock means no motion. Playback never substitutes a different
+// present week. Only the lived fill is revealed progressively over ten seconds.
+priv fn mm_replay(elapsed: i32, seconds: f64) -> i32 {
+    if seconds < 0.0 || seconds >= 10.0 { return elapsed }
+    (elapsed.to_f64() * seconds / 10.0).to_i32()
+}
+
+// Same six fields as the browser display list. One native call per draw.
+@export("mm_desktop_frame")
+pub fn mm_desktop_frame(mut dots: [f64], age: i32, span: i32, minutes: i32, width: f64, height: f64,
+    spacing: f64, size: f64, pointer_x: f64, pointer_y: f64, clock: f64, replay: f64) -> f64 {
+    let count = weeks(span)
+    if validate(age, span) != 0 || dots.len() != count.to_u64() * DOT_FIELDS { return 0.0 }
+    let grid = desktop_grid(count, width, height, spacing, size)
+    let elapsed = weeks(age)
+    let revealed = mm_replay(elapsed, replay)
+    let hover = pointer_x >= 0.0 && pointer_y >= 0.0 && pointer_x <= width && pointer_y <= height
+    for i in 0..count {
+        let k = i.to_u64() * DOT_FIELDS
+        let row = (i / grid.columns).to_f64()
+        let x = grid.left + (i % grid.columns).to_f64() * grid.pitch
+        let y = grid.top - row * grid.pitch
+        dots[k] = x
+        dots[k + 1] = y
+        dots[k + 2] = if i < elapsed && i >= revealed { 2.0 } else { week_state(i, elapsed).to_f64() }
+        dots[k + 3] = if i < revealed && marked(i, minutes, elapsed) { 1.0 } else { 0.0 }
+        dots[k + 4] = 0.0
+        dots[k + 5] = 0.0
+        if hover && i != elapsed {
+            let dx = x - pointer_x
+            let dy = y - pointer_y
+            let distance = dx * dx + dy * dy
+            if distance < 81000.0 {
+                let influence = (-std.num.max(1.0, distance.sqrt()) / 85.0).exp()
+                let phase = if clock < 0.0 { 0.5 } else { 0.5 + 0.5 * (clock * 2.2 - row * 0.12).sin() }
+                dots[k + 4] = grid.diameter * (0.12 + 0.36 * influence * phase)
+                dots[k + 5] = 0.22 * influence * phase
+            }
+        }
+    }
+    grid.diameter
+}
+
+// Use the same alignment for the screen and the miniature menu preview.
+// A negative number is a left-anchored fraction, positive is right-anchored.
+@export("mm_desktop_area")
+pub fn desktop_area(mut rect: [f64], division: i32) {
+    if rect.len() != 4 { return }
+    if division != -3 && division != -2 && division != 2 && division != 3 { return }
+    let width = rect[2] / division.to_f64().abs()
+    if division > 0 { rect[0] += rect[2] - width }
+    rect[2] = width
+}
+
+// The host measures localized text at its natural font size. Reserve room
+// for labels before decoration. Only compress text when reduced gutters and
+// padding would still overflow. Return a centered row of x/width pairs.
+@export("mm_metric_cards")
+pub fn metric_cards(widths: [f64], available: f64, mut row: [f64]) -> f64 {
+    let n = widths.len()
+    if n == 0 || n > 32 || row.len() != 1 + n * 2 || available <= 0.0 { return 0.0 }
+    let content = 0.0
+    for w in widths {
+        if w <= 0.0 { return 0.0 }
+        content += w
+    }
+    let fixed = 5.0 * (n - 1).to_f64() + 16.0 * n.to_f64()
+    let decoration = std.num.clamp((available - content) / fixed, 0.35, 1.0)
+    let natural = content + fixed * decoration
+    let scale = std.num.min(1.0, available / natural)
+    let padding = 8.0 * decoration * scale
+    let gap = 5.0 * decoration * scale
+    let x = (available - natural * scale) * 0.5
+    row[0] = padding
+    for i in 0..n {
+        let width = widths[i] * scale + 2.0 * padding
+        row[1 + 2 * i] = x
+        row[2 + 2 * i] = width
+        x += width + gap
+    }
+    scale
+}

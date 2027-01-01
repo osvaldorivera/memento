@@ -1,0 +1,170 @@
+namespace memento
+
+// AppKit supplies the usable screen size and the OS-selected language.
+// A fresh settings window must fit on the visible desktop, including a
+// reduced display area after changing the display scaling.
+@derive(std.Json)
+priv struct AppShortcut {
+    priv label: str
+    priv selector: str
+    priv key: str
+}
+
+@derive(std.Json)
+priv struct AppMenu {
+    priv title: str
+    priv shortcuts: Vec<AppShortcut>
+}
+
+@derive(std.Json)
+priv struct AppAlert {
+    priv title: str
+    priv message: str
+    priv buttons: Vec<str>
+}
+
+@derive(std.Json)
+priv struct AppWindow {
+    priv title: str
+    priv width: f64
+    priv height: f64
+    priv minimumWidth: f64
+    priv minimumHeight: f64
+    priv browser: str
+    priv channels: Vec<str>
+    priv menus: Vec<AppMenu>
+    priv missing: AppAlert
+    priv interrupted: AppAlert
+}
+
+priv fn app_menus(lang: str) -> Vec<AppMenu> {
+    let main = AppMenu {
+        title: "memento",
+        shortcuts: [AppShortcut { label: word(lang, "Quit memento"), selector: "terminate:", key: "q" }]
+    }
+    let edit = AppMenu {
+        title: word(lang, "Edit"),
+        shortcuts: [
+            AppShortcut { label: word(lang, "Undo"), selector: "undo:", key: "z" },
+            AppShortcut { label: word(lang, "Cut"), selector: "cut:", key: "x" },
+            AppShortcut { label: word(lang, "Copy"), selector: "copy:", key: "c" },
+            AppShortcut { label: word(lang, "Paste"), selector: "paste:", key: "v" },
+            AppShortcut { label: word(lang, "Select All"), selector: "selectAll:", key: "a" }
+        ]
+    }
+    [move main, move edit]
+}
+
+priv fn app_window(width: f64, height: f64, lang: str) -> AppWindow {
+    let available_w = if width > 0.0 { width } else { 1200.0 }
+    let available_h = if height > 0.0 { height } else { 900.0 }
+    let w = std.num.min(1240.0, available_w * 0.93)
+    let h = std.num.min(940.0, available_h * 0.93)
+    let missing = AppAlert {
+        title: word(lang, "The app is missing its life table."),
+        message: word(lang, "Please reinstall memento from the complete app bundle."),
+        buttons: []
+    }
+    let interrupted = AppAlert {
+        title: word(lang, "The life table closed unexpectedly."),
+        message: word(lang, "Reload to reopen your saved settings."),
+        buttons: [word(lang, "Reload"), word(lang, "Quit")]
+    }
+    AppWindow {
+        title: "memento",
+        width: w,
+        height: h,
+        minimumWidth: std.num.min(340.0, w),
+        minimumHeight: std.num.min(460.0, h),
+        browser: "https://memento.observer/app/",
+        channels: ["language", "profile", "save", "graphics"],
+        menus: app_menus(lang),
+        missing: move missing,
+        interrupted: move interrupted
+    }
+}
+
+@export("mm_app_window")
+pub fn native_window(width: f64, height: f64, locale: [u8], mut dest: [u8]) -> u32 {
+    if locale.len() != 2 { return 0 }
+    let lang = std.text.from_utf8_slice(locale) ?? "en"
+    let encoded = std.json.encode(app_window(width, height, lang))
+    if encoded.len() <= dest.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}
+
+// The host verifies the originating frame and canonical bundle URL before
+// invoking this dispatcher. Unknown channels cannot fall through to save.
+@derive(std.Json)
+priv struct AppMessage {
+    priv channel: str
+    priv text: str
+    priv object: bool
+    priv saving: bool
+}
+
+@derive(std.Json)
+priv struct AppReply {
+    priv operation: str
+    priv error: str
+    priv name: str = ""
+    priv png: bool = false
+}
+
+priv fn message_error(message: str) -> AppReply {
+    AppReply { operation: "reject", error: message.clone() }
+}
+
+priv fn app_message(input: AppMessage) -> AppReply {
+    match input.channel {
+        "language" => {
+            if input.object || input.text.is_empty() || language_code(input.text) != input.text {
+                return AppReply { operation: "decline", error: "" }
+            }
+            AppReply { operation: "language", error: "", name: "memento.language" }
+        }
+        "graphics" => {
+            if input.object || (input.text != "read" && input.text != "on" && input.text != "off") {
+                return message_error("Invalid graphics preference")
+            }
+            AppReply { operation: "graphics", error: "Cannot access graphics preference" }
+        }
+        "profile" => {
+            if input.object { return AppReply { operation: "save", error: "Cannot sync profile" } }
+            if input.text != "read" { return message_error("Invalid profile") }
+            AppReply { operation: "read", error: "Cannot sync profile" }
+        }
+        "save" => {
+            if input.saving || !input.object { return message_error("Invalid export") }
+            let format = export_plan("begin", input.text, true, 0.0)
+            if !format.busy { return message_error("Invalid export") }
+            AppReply {
+                operation: "export",
+                error: "Invalid export",
+                name: format.filename.clone(),
+                png: format.operation == "image"
+            }
+        }
+        _ => message_error("Unknown page")
+    }
+}
+
+@export("mm_app_message")
+pub fn native_message(raw: [u8], mut dest: [u8]) -> u32 {
+    if raw.len() > 2048 { return 0 }
+    let text = std.text.from_utf8_slice(raw) ?? ""
+    let .Some(event) = (try std.json.decode<AppMessage>(text)).ok() else { return 0 }
+    let encoded = std.json.encode(app_message(event))
+    if encoded.len() <= dest.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}
+
+@export("mm_external_link")
+pub fn external_link(url: [u8]) -> bool {
+    if url.len() > 128 { return false }
+    let link = std.text.from_utf8_slice(url) ?? ""
+    match link {
+        "https://buymeacoffee.com/sossie" | "https://sossie.ai" | "https://sossie.ai/" => true
+        _ => false
+    }
+}

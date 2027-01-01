@@ -1,0 +1,240 @@
+namespace memento
+
+// Only compiled labels and identifiers can enter this markup. User values
+// are applied to DOM properties after the document has been constructed.
+priv struct Field {
+    priv id: str
+    priv key: str
+    priv label: str
+    priv description: str
+    priv optional: bool = false
+}
+
+priv fn control_label(field: Field) -> str {
+    let suffix = if field.optional { " <span>(optional)</span>" } else { "" }
+    let id = field.id
+    let key = field.key
+    let label = field.label
+    "<label for=\"$id\" data-i18n=\"$key\">$label$suffix</label>"
+}
+
+priv fn input_control(field: Field, attributes: str) -> str {
+    let required = if field.optional { "" } else { " required" }
+    let id = field.id
+    let hint = field.description
+    let label = control_label(field)
+    "$label<input id=\"$id\" $attributes$required aria-describedby=\"$hint\">"
+}
+
+priv fn number_control(field: Field, minimum: i32, maximum: i32, initial: i32) -> str {
+    let value = if initial >= minimum && initial <= maximum { " value=\"$initial\"" } else { "" }
+    input_control(field, "type=\"number\" inputmode=\"numeric\" min=\"$minimum\" max=\"$maximum\"$value")
+}
+
+priv fn year_fields(profile: bool) -> str {
+    let age = Field {
+        id: if profile { "profileAge" } else { "age" },
+        key: if profile { "pAge" } else { "age" },
+        label: "Current age",
+        description: if profile { "profileError" } else { "error" }
+    }
+    let span = Field {
+        id: if profile { "profileSpan" } else { "span" },
+        key: if profile { "pSpan" } else { "spanLabel" },
+        label: if profile { "Estimated lifespan" } else { "Estimated life expectancy" },
+        description: if profile { "profileError" } else { "hint error" }
+    }
+    let current = number_control(age, 0, LIMIT - 1, if profile { DEFAULT_AGE } else { -1 })
+    let estimate = number_control(span, 1, LIMIT, if profile { DEFAULT_SPAN } else { -1 })
+    if !profile { return "$current\n$estimate" }
+    "<div class=\"profileYears\"><div>$current</div><div>$estimate</div></div>"
+}
+
+priv struct ButtonSpec {
+    priv id: str
+    priv key: str
+    priv label: str
+    priv style: str
+}
+
+priv fn form_button(button: ButtonSpec) -> str {
+    let id = button.id.clone()
+    let key = button.key.clone()
+    let label = button.label.clone()
+    let style = button.style.clone()
+    let kind = if style == "submit" { "submit" } else { "button" }
+    let identifier = if id.is_empty() { "" } else { " id=\"$id\"" }
+    let translation = if key.is_empty() { "" } else { " data-i18n=\"$key\"" }
+    let attrs = match style {
+        "submit" | "primary" => " class=\"primary\""
+        "hidden" => " hidden"
+        "outlined" => " class=\"outlined\""
+        _ => ""
+    }
+    "<button type=\"$kind\"$identifier$attrs$translation>$label</button>"
+}
+
+priv fn action_row(cancel: str, submit: str) -> str {
+    let first = if cancel.is_empty() { "<span></span>" } else { cancel.clone() }
+    "<div class=\"buttons\">$first$submit</div>"
+}
+
+priv fn markup_lines(lines: Vec<str>) -> str {
+    std.text.join(lines.slice(0, lines.len()), "\n")
+}
+
+priv struct FormBody {
+    priv id: str
+    priv fields: str
+    priv error: str
+    priv actions: str
+}
+
+priv fn form_body(body: FormBody) -> str {
+    let id = body.id.clone()
+    let fields = body.fields.clone()
+    let error = body.error.clone()
+    let actions = body.actions.clone()
+    let alert = "<p id=\"$error\" role=\"alert\"></p>"
+    "<form id=\"$id\" novalidate autocomplete=\"off\">\n$fields\n$alert\n$actions\n</form>"
+}
+
+priv fn estimate_review() -> str {
+    let back = form_button(ButtonSpec { id: "cancelEstimate", key: "goBack", label: "Go back", style: "" })
+    let confirm = form_button(ButtonSpec { id: "confirmEstimate", key: "confirmChange", label: "Confirm table change", style: "primary" })
+    markup_lines([
+        "<section id=\"estimateReview\" class=\"estimateReview\" aria-labelledby=\"reviewTitle\" hidden>",
+        "<h3 id=\"reviewTitle\" data-i18n=\"estimateTitle\">Review this deliberate change</h3>",
+        "<p id=\"estimateReviewText\"></p>",
+        "<p data-i18n=\"estimateText\">The estimate describes the table you chose. It does not predict how long you will live.</p>",
+        action_row(back, confirm),
+        "</section>"
+    ])
+}
+
+priv fn choice_field(field: Field, options: Vec<str>) -> str {
+    let id = field.id
+    let hint = field.description
+    let description = if hint.is_empty() { "" } else { " aria-describedby=\"$hint\"" }
+    let caption = control_label(field)
+    let choices = std.text.join(options.slice(0, options.len()), "")
+    "$caption<select id=\"$id\"$description>$choices</select>"
+}
+
+priv fn choice_item(id: str, text: str) -> str {
+    "<option value=\"$id\">$text</option>"
+}
+
+priv fn settings_controls() -> str {
+    let theme = Field { id: "theme", key: "theme", label: "Table theme", description: "themeHint" }
+    let shape = Field { id: "shape", key: "shape", label: "Week mark shape", description: "" }
+    let fields = markup_lines([
+        year_fields(false),
+        choice_field(theme, [
+            choice_item("blood-red", "Blood red · vivid"),
+            choice_item("passive-blue", "Passive blue · quiet")
+        ]),
+        "<p id=\"themeHint\" data-i18n=\"themeHint\">This choice is shared by your local terminal and desktop overlay. The present marker stays red.</p>",
+        choice_field(shape, [
+            choice_item("circle", "Circle"),
+            choice_item("square", "Square")
+        ]),
+        "<p id=\"hint\" data-i18n=\"hint\">Choose an age beyond your current age, up to $LIMIT. This is a personal estimate, not a prediction.</p>"
+    ])
+    let reset = form_button(ButtonSpec { id: "reset", key: "useDefaults", label: "Use defaults", style: "" })
+    let submit = form_button(ButtonSpec { id: "", key: "saveSettings", label: "Save settings", style: "submit" })
+    let review = estimate_review()
+    let actions = action_row(reset, submit)
+    form_body(FormBody { id: "lifeForm", fields: fields, error: "error", actions: "$review\n$actions" })
+}
+
+priv fn profile_controls() -> str {
+    let name = input_control(Field {
+        id: "profileName",
+        key: "pName",
+        label: "Person or table name",
+        description: "profileError"
+    }, "maxlength=\"48\"")
+    let years = year_fields(true)
+    let save = form_button(ButtonSpec { id: "", key: "saveProfile", label: "Save and open profile", style: "submit" })
+    form_body(FormBody { id: "profileForm", fields: "$name\n$years", error: "profileError", actions: action_row("", save) })
+}
+
+priv fn milestone_controls() -> str {
+    let error = "milestoneError"
+    let fields = markup_lines([
+        input_control(Field {
+            id: "milestoneName",
+            key: "mName",
+            label: "Name",
+            description: error.clone()
+        }, "maxlength=\"48\""),
+        input_control(Field {
+            id: "milestoneStart",
+            key: "mStart",
+            label: "Start date",
+            description: error.clone()
+        }, "type=\"date\""),
+        input_control(Field {
+            id: "milestoneEnd",
+            key: "mEndOpt",
+            label: "End date",
+            description: error.clone(),
+            optional: true
+        }, "type=\"date\""),
+        "<p id=\"milestonePreview\" aria-live=\"polite\"></p>",
+        "<p>Single dates receive brackets on both sides of one week. Ranges bracket their first and last weeks.</p>"
+    ])
+    let save = form_button(ButtonSpec { id: "", key: "addMilestone", label: "Add milestone", style: "submit" })
+    form_body(FormBody { id: "milestoneForm", fields: fields, error: error, actions: action_row("", save) })
+}
+
+priv fn activity_preset(key: str, label: str, minutes: i32) -> str {
+    "<button data-min=\"$minutes\" data-i18n=\"$key\">$label</button>"
+}
+
+priv fn activity_controls() -> str {
+    let choices = markup_lines([
+        "<div class=\"presets\">",
+        activity_preset("sleep", "Sleep", 480),
+        activity_preset("reading", "Reading", 60),
+        activity_preset("exercise", "Exercise", 30),
+        "</div>"
+    ])
+    let fields = markup_lines([
+        input_control(Field {
+            id: "task",
+            key: "taskLabel",
+            label: "Activity",
+            description: "taskError"
+        }, "maxlength=\"40\""),
+        number_control(Field {
+            id: "minutes",
+            key: "minutesLabel",
+            label: "Minutes per day",
+            description: "taskError"
+        }, 1, 1440, -1),
+        "<p id=\"preview\" aria-live=\"polite\"></p>"
+    ])
+    let save = form_button(ButtonSpec { id: "saveTask", key: "", label: "Add activity", style: "submit" })
+    let cancel = form_button(ButtonSpec { id: "cancelTask", key: "", label: "Cancel", style: "hidden" })
+    let form = form_body(FormBody { id: "taskForm", fields: fields, error: "taskError", actions: "$save\n$cancel" })
+    "$choices\n$form"
+}
+
+@export("mm_controls")
+pub fn web_controls(kind: i32, mut dest: [u8]) -> u32 {
+    let markup = match kind {
+        0 => settings_controls()
+        1 => milestone_controls()
+        2 => profile_controls()
+        3 => activity_controls()
+        4 => action_row(form_button(ButtonSpec { id: "csv", key: "csvExport", label: "Week data · CSV", style: "outlined" }),
+            form_button(ButtonSpec { id: "png", key: "pngExport", label: "Chart · PNG", style: "primary" }))
+        5 => tool_group(navigation_tools())
+        6 => board_toolbar()
+        _ => { return 0 }
+    }
+    if dest.len() >= markup.len() { let _ = std.slice.copy_bytes(mut dest, markup) }
+    markup.len().to_u32()
+}

@@ -1,0 +1,73 @@
+namespace memento
+
+test "studio paused flips and drag do not transfer any sand" {
+    let frame = Vec.filled<f64>(STUDIO_LEN, 0.0)
+    studio_init(mut frame, 0, true)
+    studio_input(mut frame, 3, 0.0, 0.0, 0.0)
+    assert studio_tick(mut frame, 100.0, 0, false) == 1
+    assert frame[17] < -0.999 && frame[0] == 1.0 && frame[19] == 0.0
+    studio_input(mut frame, 7, 50.0, 10.0, 0.0)
+    assert studio_tick(mut frame, 100.0, 0, true) == 1
+    assert frame[17] > -0.999 && frame[0] == 1.0 && frame[19] == 0.0
+    studio_input(mut frame, 0, 0.0, 0.0, 0.0)
+    assert frame[PAUSED] == 1.0 && frame[11] == 1.0
+}
+
+test "studio throttles fast frames and backs off after sustained slow rendering" {
+    let frame = Vec.filled<f64>(STUDIO_LEN, 0.0)
+    studio_init(mut frame, 1, false)
+    let scale = studio_scale(frame, 1920.0, 1080.0, 2.0, 0, false)
+    assert studio_tick(mut frame, 8.0, 0, false) == 0
+    assert frame[19] == 0.0
+    for _ in 0..7 { assert studio_tick(mut frame, 90.0, 0, false) == 1 }
+    assert studio_tick(mut frame, 90.0, 0, false) == 2
+    assert studio_scale(frame, 1920.0, 1080.0, 2.0, 0, false) < scale
+    let fallback = false
+    for _ in 0..80 {
+        if studio_tick(mut frame, 90.0, 0, false) == -1 { fallback = true; break }
+    }
+    assert fallback
+}
+
+test "regional preferences normalize without accepting arbitrary two letter prefixes" {
+    assert language_code("PT_br.UTF-8") == "pt"
+    assert language_code("es-419") == "es"
+    assert language_code("ja_JP") == "ja"
+    assert language_code("français").is_empty()
+    assert language_code("english").is_empty()
+    assert word("fr", "Week") == "Semaine"
+    assert word("ja", "WEEKS LIVED") == "経過週"
+    assert word("es", "Unknown") == "Unknown"
+}
+
+test "both themes keep a red present inside a single date milestone" {
+    for theme in ["blood-red", "passive-blue"] {
+        let i = weeks(35)
+        let mark = Milestone { name: "Now", start_date: "2026-12-30", end_date: "", start_week: i, end_week: i }
+        let p = BoardRequest { age: 35, span: 80, minutes: 1440, theme: theme.clone(), milestones: [move mark] }
+        for width in [280.0f64, 1200.0] {
+            let layout = board_layout(p, width, 800.0, false)
+            assert layout.colors[palette_index(i, i, true).to_u64()] == "#ff4055"
+            assert layout.base.len() == 8 && layout.base[0].path == 2
+            assert layout.base[0].width > 0.0 && !layout.base[0].glow
+            assert layout.accents.len() == 3
+            assert layout.accents[0].path == 11 && layout.accents[0].glow
+            assert layout.accents[1].path == 3 && layout.accents[1].width == 0.0
+            assert layout.accents[2].path == 10 && !layout.accents[2].glow
+            assert layout.brackets.len() == 2
+            let x = x_at(i, layout.cols) * layout.sx
+            assert layout.brackets[0].edge < x && layout.brackets[1].edge > x
+            assert layout.brackets[0].top == layout.brackets[1].top
+        }
+    }
+}
+
+test "inspection preserves overlapping milestones and clips ranges to the board" {
+    let items: Vec<Milestone> = [
+        Milestone { name: "First", start_date: "", end_date: "", start_week: 0, end_week: 1 },
+        Milestone { name: "Second", start_date: "", end_date: "", start_week: 1, end_week: 2147483647 }
+    ]
+    let dots = Vec.filled<f64>(18, 0.0)
+    attach_milestones(items, mut dots)
+    assert dots[5] == 1.0 && dots[11] == 3.0 && dots[17] == 2.0
+}

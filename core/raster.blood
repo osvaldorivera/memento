@@ -1,0 +1,62 @@
+namespace memento
+
+/// A small indexed PNG. One filter byte per scanline, no external image codecs.
+priv fn chunk(mut png: std.bytes.Bytes, tag: str, data: [u8]) {
+    png.push_u32_be(data.len().to_u32())
+    let start = png.len()
+    png.push_str(tag)
+    png.push_bytes(data)
+    let crc = std.hash.crc32(png.view_range(start, png.len()))
+    png.push_u32_be(crc)
+}
+
+priv fn week_image(v: View, desktop: i32 = 0) -> std.bytes.Bytes {
+    let total = weeks(v.span)
+    let elapsed = weeks(v.age)
+    let cols = std.num.min(total, if desktop > 0 { desktop } else { 104 })
+    let width = (x_at(cols - 1, cols) * 14.0).to_i32() + 12
+    let height = (y_at(total - 1, cols) * 14.0).to_i32() + 12
+    let pixels = Vec.filled<u8>(((width + 1) * height).to_u64(), 0)
+    let square = v.shape == "square"
+    for i in 0..total {
+        let x = (x_at(i, cols) * 14.0).to_i32() + 2
+        let y = (y_at(i, cols) * 14.0).to_i32() + 2
+        let id = activity_id(v.activities, v.minutes, elapsed, i)
+        let shade = if id > 0 { (4 + (id - 1) % 6).to_u8() } else { palette_index(i, elapsed, false) }
+        for dy in -6i32..=6 {
+            for dx in -6i32..=6 {
+                let d = if square { std.num.max(dx * dx, dy * dy) } else { dx * dx + dy * dy }
+                let pos = ((y + dy) * (width + 1) + x + dx + 1).to_u64()
+                if i == elapsed && (d <= 9 || (d >= 25 && d <= 40)) {
+                    pixels[pos] = 3
+                } else if i != elapsed && d <= 20 && (i < elapsed || d >= 9) {
+                    pixels[pos] = shade
+                }
+            }
+        }
+    }
+    let png = std.bytes.Bytes.new()
+    png.push_bytes(b"\x89PNG\r\n\x1a\n")
+    let header = std.bytes.Bytes.new()
+    header.push_u32_be(width.to_u32())
+    header.push_u32_be(height.to_u32())
+    header.push_bytes([8, 3, 0, 0, 0])
+    chunk(mut png, "IHDR", header.view_of())
+    if v.theme == "passive-blue" {
+        chunk(mut png, "PLTE", [18,19,22, 145,175,208, 143,153,170, 255,64,85, 140,227,206, 242,207,130, 180,164,245, 121,204,239, 244,151,98, 183,217,136])
+    } else {
+        chunk(mut png, "PLTE", [18,19,22, 219,116,124, 143,153,170, 255,64,85, 140,227,206, 242,207,130, 180,164,245, 121,204,239, 244,151,98, 183,217,136])
+    }
+    if desktop > 0 { chunk(mut png, "tRNS", [0]) }
+    chunk(mut png, "IDAT", std.compress.deflate.deflate_zlib_level(pixels, 1))
+    chunk(mut png, "IEND", b"")
+    png
+}
+
+priv fn inline_image(v: View, width: i32, height: i32) -> str {
+    let png = week_image(v)
+    let encoded = std.enc.base64_str(png.view_of(), .Standard)
+    let w = std.num.max(1, width - 1)
+    let h = std.num.max(5, height - 7)
+    "\u{1b}]1337;File=inline=1;width=$w;height=$h;preserveAspectRatio=1:$encoded\u{7}\n"
+}

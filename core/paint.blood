@@ -1,0 +1,139 @@
+namespace memento
+
+// Native drawing commands are eight doubles per primitive. The browser
+// caches grouped paths, while Core Graphics draws in compositing order.
+// Slots: x, y, size, corner radius (-1 for ellipse), palette, opacity,
+// stroke width (0 for fill), and primitive (0 for a mark, 1 for bracket).
+priv const DRAW_STRIDE: u64 = 8
+priv const DRAW_LAYERS: u64 = 5
+priv const WHITE_INK: f64 = 8.0
+priv const BRACKET_INK: f64 = 9.0
+
+@derive(Copy)
+priv struct OrbStyle {
+    priv color: f64
+    priv opacity: f64
+    priv outline: f64
+    priv glint: f64
+    priv ring: f64
+}
+
+@derive(Copy)
+priv struct NativeMark {
+    priv x: f64
+    priv y: f64
+    priv diameter: f64
+    priv square: bool
+    priv light: f64
+    priv intensity: f64
+}
+
+priv fn orb_style(state: f64, activity: i32, size: f64, selection: i32) -> OrbStyle {
+    let present = state == 1.0
+    let past = state == 0.0
+    let color = if present { 1.0 }
+        else if past && activity > 0 { (2 + (activity - 1) % 6).to_f64() }
+        else { 0.0 }
+    let opacity = if present { 1.0 } else if color != 0.0 { 0.92 } else if past { 0.72 } else { 0.045 }
+    let outline = if color != 0.0 { 0.0 }
+        else if past { std.num.max(0.6, size * 0.10) }
+        else { std.num.max(0.65, size * 0.12) }
+    let glint = if past && color == 0.0 { std.num.max(0.7, size * 0.24) } else { 0.0 }
+    let ring = if present { 1.5 }
+        else if selection == 2 { 1.25 }
+        else if selection == 1 { 1.0 }
+        else { 0.0 }
+    OrbStyle { color, opacity, outline, glint, ring }
+}
+
+priv fn paint_command(mut buffer: [f64], offset: u64, x: f64, y: f64, size: f64,
+                      corner: f64, color: f64, opacity: f64, stroke: f64) -> u64 {
+    buffer[offset] = x
+    buffer[offset + 1] = y
+    buffer[offset + 2] = size
+    buffer[offset + 3] = corner
+    buffer[offset + 4] = color
+    buffer[offset + 5] = opacity
+    buffer[offset + 6] = stroke
+    buffer[offset + 7] = 0.0
+    offset + DRAW_STRIDE
+}
+
+priv fn paint_orb(mut buffer: [f64], offset: u64, mark: NativeMark, style: OrbStyle) -> u64 {
+    let d = mark.diameter
+    let x = mark.x - d * 0.5
+    let y = mark.y - d * 0.5
+    let corner = if mark.square { d * 0.12 } else { -1.0 }
+    let next = paint_command(mut buffer, offset, x, y, d, corner, style.color, style.opacity, 0.0)
+    if style.outline > 0.0 {
+        let color = if style.glint > 0.0 { WHITE_INK } else { 0.0 }
+        let alpha = if style.glint > 0.0 { 0.2 } else { 0.28 }
+        next = paint_command(mut buffer, next, x, y, d, corner, color, alpha, style.outline)
+    }
+    if style.glint > 0.0 {
+        next = paint_command(mut buffer, next, mark.x - d * 0.17, mark.y + d * 0.14,
+            style.glint, -1.0, WHITE_INK, 0.2, 0.0)
+    }
+    if mark.intensity > 0.0 {
+        let radius = mark.light
+        let inner = if mark.square { radius * 0.3 } else { -1.0 }
+        next = paint_command(mut buffer, next, mark.x - radius, mark.y - radius,
+            radius * 2.0, inner, 0.0, mark.intensity, 0.0)
+    }
+    if style.ring > 0.0 {
+        let present = style.color == 1.0
+        let ink = if present { 1.0 } else { WHITE_INK }
+        let alpha = if present { 1.0 } else { 0.85 }
+        let edge = if mark.square { 0.0 } else { -1.0 }
+        next = paint_command(mut buffer, next, x - 2.0, y - 2.0, d + 4.0, edge, ink, alpha, style.ring)
+    }
+    next
+}
+
+@export("mm_draw_capacity")
+pub fn draw_capacity(weeks_count: i32, endpoints: i32) -> i32 {
+    if weeks_count <= 0 || weeks_count > weeks(LIMIT) { return 0 }
+    if endpoints < 0 || endpoints > 64 || endpoints % 2 != 0 { return 0 }
+    (weeks_count * DRAW_LAYERS.to_i32() + endpoints) * DRAW_STRIDE.to_i32()
+}
+
+@export("mm_desktop_paint")
+pub fn desktop_paint(dots: [f64], activities: [i32], ranges: [i32], diameter: f64,
+        pointer: i32, selected: i32, square: bool, mut buffer: [f64]) -> u64 {
+    let count = dots.len() / DOT_FIELDS
+    if count == 0 || count > weeks(LIMIT).to_u64() || dots.len() % DOT_FIELDS != 0 { return 0 }
+    if ranges.len() > 64 || ranges.len() % 2 != 0 || diameter <= 0.0 { return 0 }
+    if buffer.len() < (count * DRAW_LAYERS + ranges.len()) * DRAW_STRIDE { return 0 }
+    let offset = 0u64
+    for i in 0..count {
+        let k = i * DOT_FIELDS
+        let activity = if dots[k + 3] == 1.0 && i < activities.len() { activities[i] } else { 0 }
+        let selection = if selected == i.to_i32() { 2 } else if pointer == i.to_i32() { 1 } else { 0 }
+        let style = orb_style(dots[k + 2], activity, diameter, selection)
+        let mark = NativeMark {
+            x: dots[k],
+            y: dots[k + 1],
+            diameter,
+            square,
+            light: dots[k + 4],
+            intensity: dots[k + 5]
+        }
+        offset = paint_orb(mut buffer, offset, mark, style)
+    }
+    for i in 0..ranges.len() {
+        let week = ranges[i]
+        if week < 0 || week.to_u64() >= count { continue }
+        let k = week.to_u64() * DOT_FIELDS
+        let side = if i % 2 == 0 { -1.0 } else { 1.0 }
+        buffer[offset] = dots[k] + side * diameter * 1.45
+        buffer[offset + 1] = dots[k] + side * diameter * 0.72
+        buffer[offset + 2] = dots[k + 1] - diameter * 0.78
+        buffer[offset + 3] = dots[k + 1] + diameter * 0.78
+        buffer[offset + 4] = BRACKET_INK
+        buffer[offset + 5] = 0.92
+        buffer[offset + 6] = std.num.max(0.8, diameter * 0.14)
+        buffer[offset + 7] = 1.0
+        offset += DRAW_STRIDE
+    }
+    offset
+}

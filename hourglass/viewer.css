@@ -1,0 +1,54 @@
+#hourglass, body.hg-page {
+  --hg-gold:#ecc484; color:#f3ecde; background:#100e0d;
+  font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
+#hourglass { width:min(94vw,760px); max-height:96dvh; padding:0; border:1px solid #564636; overflow:auto; }
+#hourglass .close { z-index:2; color:#f3ecde; }
+#hourglass::backdrop { background:#080809de; }
+.hg-page main { width:100%; }
+body.hg-page { margin:0; display:grid; place-items:center; min-height:100vh; }
+.hg-studio { text-align:center; padding:20px 0; width:100%; }
+.hg-studio #hg-name { font:normal clamp(28px,4vh,52px)/1.2 Georgia,serif; letter-spacing:-.04em; margin:0 0 8px; }
+#hg-name em { color:var(--hg-gold); }
+#hg-stage { position:relative; width:min(100%,76vh); height:min(63vh,112vw); margin:auto; }
+.hg-page #hg-stage { height:min(74vh,120vw); }
+#hg-stage img,#hg-glass { object-fit:contain; position:absolute; inset:0; width:100%; height:100%; }
+#hg-stage img { mask-image:radial-gradient(ellipse 70% 78%,black 79%,transparent); }
+#hg-glass { opacity:0; cursor:grab; touch-action:none; mask-image:linear-gradient(to right,transparent,#000 6%,#000 94%,transparent); }
+#hg-glass.painted { opacity:1; }
+#hg-glass:active { cursor:grabbing; }
+#hg-stage:has(:focus-visible), #hg-controls button:focus-visible { outline:2px solid var(--hg-gold); outline-offset:3px; }
+#hg-controls { display:flex; justify-content:center; flex-wrap:wrap; gap:8px; margin:14px 8px 0; }
+#hg-controls button[hidden],#hg-stage img[hidden],#hg-controls[hidden],#hg-glass[hidden] { display:none; }
+#hg-controls button { cursor:pointer; color:#efdfcd; border-radius:30px; font:500 14px system-ui; background:#27221e; border:1px solid #5d5042; min-height:42px; padding:8px 18px; }
+#hg-controls #hg-play { background:var(--hg-gold); color:#211a11; min-width:90px; }
+#hg-mode[aria-pressed=true] { border-color:#cca474; color:var(--hg-gold); }
+#hg-controls button:hover { border-color:var(--hg-gold); }
+#hg-hint { font:13px/1.6 system-ui; color:#c6b8a7; margin:14px 16px 0; }
+@media(max-width:450px){#hg-controls button{font-size:13px;padding:7px 11px}#hg-controls #hg-play{min-width:66px}}
+
+.studio-credit { text-align: center; color: #c6b8a7; font: 12px system-ui; padding: 16px; }
+
+.coffee-button {
+  display: inline-block;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: #ffdd00;
+  color: #191400;
+  font: 600 13px/1.4 system-ui;
+  text-decoration: none;
+}
+.coffee-button:hover { background: #ffe65c; color: #191400; }
+.studio-credit .coffee-button { margin: 8px 0 0 8px; }
+
+/* Keep interface copy out of drag selections while preserving text editing. */
+body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+input, textarea, [contenteditable]:not([contenteditable="false"]) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.maker-link { color: inherit; text-underline-offset: 3px; }

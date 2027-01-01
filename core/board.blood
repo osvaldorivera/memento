@@ -1,0 +1,145 @@
+namespace memento
+
+// Palette indices are shared by indexed PNG and cached Canvas paths.
+// The present ring always wins over an activity color.
+priv fn palette_index(index: i32, elapsed: i32, activity: bool) -> u8 {
+    if index == elapsed { return 3 }
+    if activity && index < elapsed { return 4 }
+    if index < elapsed { 1 } else { 2 }
+}
+
+@derive(std.Json)
+priv struct BoardRequest {
+    priv age: i32
+    priv span: i32
+    priv minutes: i32
+    priv activities: Vec<Activity> = []
+    priv task: str = "Sleep"
+    priv theme: str
+    priv milestones: Vec<Milestone>
+}
+
+@derive(std.Json, Copy)
+priv struct Bracket {
+    priv edge: f64
+    priv inner: f64
+    priv top: f64
+    priv bottom: f64
+}
+
+// Palette indices address cached Canvas paths. A positive width strokes
+// the path and a zero width fills it. Split around the animated inner fill.
+@derive(std.Json, Copy)
+priv struct PaintPass {
+    priv path: i32
+    priv color: i32
+    priv width: f64 = 0.0
+    priv glow: bool = false
+}
+
+@derive(std.Json)
+priv struct BoardLayout {
+    priv cols: i32
+    priv sx: f64
+    priv sy: f64
+    priv height: f64
+    priv radius: f64
+    priv ring: f64
+    priv base: Vec<PaintPass>
+    priv accents: Vec<PaintPass>
+    priv colors: Vec<str>
+    priv brackets: Vec<Bracket>
+    priv ticks: Vec<AgeTick>
+    priv print: PrintPlan
+    priv zoom: f64
+    priv allocation: Vec<Allocation>
+    priv available: i32
+}
+
+priv fn bracket_at(index: i32, side: f64, cols: i32, sx: f64, sy: f64, radius: f64) -> Bracket {
+    let x = x_at(index, cols) * sx
+    let y = y_at(index, cols) * sy
+    Bracket { edge: x + side * radius * 1.85, inner: x + side * radius * 0.82,
+        top: y - radius * 0.72, bottom: y + radius * 0.72 }
+}
+
+priv fn board_layout(p: BoardRequest, width: f64, available: f64, expanded: bool) -> BoardLayout {
+    let count = weeks(p.span)
+    let cols = columns(width)
+    let sx = board_x_pitch(width, cols)
+    let sy = board_y_pitch(width, available, cols, count, expanded)
+    let radius = std.num.min(sx, sy) * 0.326
+    let brackets: Vec<Bracket> = []
+    for mark in p.milestones {
+        if mark.start_week >= 0 && mark.start_week < count {
+            brackets.push(bracket_at(mark.start_week, -1.0, cols, sx, sy, radius))
+        }
+        if mark.end_week >= 0 && mark.end_week < count {
+            brackets.push(bracket_at(mark.end_week, 1.0, cols, sx, sy, radius))
+        }
+    }
+    let blue = p.theme == "passive-blue"
+    let colors: Vec<str> = [if blue { "#c7e4ff" } else { "#ffd3c4" },
+        if blue { "#91afd0" } else { "#db747c" }, "rgba(143,153,170,.48)", "#ff4055",
+        "#8ce3ce", "#f2cf82", "#b4a4f5", "#79ccef", "#f49762", "#b7d988", "#72d9ef"]
+    let items = activities_for(p.activities, p.task, p.minutes)
+    let ticks = age_ticks(p.span, cols, sy)
+    let height = ((y_at(count - 1, cols) + 0.5) * sy).ceil()
+    let zoom = std.num.clamp(1400.0 / width, 1.0, 3.0)
+    let visible = if p.minutes == 0 { 0 } else { items.len().to_i32() }
+    let print = print_plan(width, height, zoom, ticks, visible, colors)
+    let base: Vec<PaintPass> = [PaintPass { path: 2, color: 2, width: std.num.max(0.8, radius * 0.44) }]
+    for index in [1i32, 4, 5, 6, 7, 8, 9] {
+        base.push(PaintPass { path: index, color: index })
+    }
+    let accents: Vec<PaintPass> = [
+        PaintPass { path: 11, color: 3, width: 1.3, glow: true },
+        PaintPass { path: 3, color: 3, glow: true }
+    ]
+    if !brackets.is_empty() {
+        accents.push(PaintPass { path: 10, color: 10, width: std.num.max(1.1, radius * 0.32) })
+    }
+    BoardLayout { allocation: allocations(items, weeks(p.age)), available: 1440 - daily_total(items), cols, sx, sy, height,
+        radius, ring: radius * 1.62, base: move base, accents: move accents, colors: move colors, brackets: move brackets,
+        ticks: move ticks, print: move print, zoom }
+}
+
+// Attach a 32-bit membership mask to each dot. This preserves saved order
+// and overlapping ranges without duplicating private labels in the buffer.
+priv fn attach_milestones(marks: Vec<Milestone>, mut dots: [f64]) {
+    let count = (dots.len() / DOT_FIELDS).to_i32()
+    for i in 0..marks.len() {
+        let mark = marks[i]
+        let first = std.num.max(0, mark.start_week)
+        let end = std.num.min(count - 1, mark.end_week) + 1
+        for j in first..std.num.max(first, end) {
+            let k = j.to_u64() * DOT_FIELDS + 5
+            dots[k] = (dots[k].to_u64() | (1u64 << i)).to_f64()
+        }
+    }
+}
+
+// Prepare all static geometry at once. The host submits native paths and
+// keeps the dot buffer alive for mm_board_animation until the next layout.
+@export("mm_layout")
+pub fn web_layout(raw: [u8], width: f64, available: f64, expanded: bool, mut dots: [f64], mut dest: [u8]) -> u32 {
+    if width <= 0.0 || raw.len() > 1048576 { return 0 }
+    let .Some(p) = (try std.json.decode<BoardRequest>(std.text.from_utf8_slice(raw) ?? "")).ok() else { return 0 }
+    if !valid_activities(p.activities, p.minutes) || validate(p.age, p.span) != 0 || p.milestones.len() > 32 || !valid_theme(p.theme) { return 0 }
+    let layout = board_layout(p, width, available, expanded)
+    if mm_board(mut dots, p.age, p.span, p.minutes, layout.cols, layout.sx, layout.sy) <= 0.0 { return 0 }
+    if p.minutes > 0 {
+        for i in 0..layout.allocation.len() {
+            let item = layout.allocation[i]
+            for j in item.first..item.end {
+                let k = j.to_u64() * DOT_FIELDS
+                dots[k + 3] = (i + 1).to_f64()
+                dots[k + 4] = (4 + i % 6).to_f64()
+            }
+        }
+    }
+    attach_milestones(p.milestones, mut dots)
+    let encoded = std.json.encode(layout)
+    if dest.len() >= encoded.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}

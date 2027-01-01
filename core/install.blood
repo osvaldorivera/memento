@@ -1,0 +1,104 @@
+namespace memento
+
+// The native prompt is a single-use browser object. Only the host owns
+// that object. A late promise settlement cannot consume a newer offer.
+@derive(std.Json, Copy)
+priv struct InstallState {
+    priv installed: bool = false
+    priv offered: bool = false
+    priv prompting: bool = false
+    priv generation: i32 = 0
+}
+
+@derive(std.Json)
+priv struct InstallEvent {
+    priv event: str
+    priv state: InstallState
+    priv ticket: i32 = -1
+}
+
+@derive(std.Json)
+priv struct InstallPlan {
+    priv state: InstallState
+    priv prompt: bool = false
+    priv show: bool = false
+    priv capture: bool = false
+    priv release: bool = false
+    priv status: str = ""
+    priv label: str = ""
+}
+
+priv fn installation_offer(state: InstallState) -> InstallPlan {
+    if state.installed { return InstallPlan { state, release: true } }
+    let next = InstallState {
+        offered: true,
+        generation: state.generation + 1
+    }
+    InstallPlan { state: next, capture: true, show: true }
+}
+
+priv fn installation_request(state: InstallState) -> InstallPlan {
+    if state.installed || !state.offered || state.prompting {
+        return InstallPlan { state }
+    }
+    let next = state
+    next.prompting = true
+    next.offered = false
+    InstallPlan { state: next, prompt: true }
+}
+
+priv fn installation_complete(input: InstallEvent) -> InstallPlan {
+    let state = input.state
+    if input.ticket != state.generation || !state.prompting {
+        return InstallPlan { state, show: state.offered }
+    }
+    let next = state
+    next.prompting = false
+    let status = if input.event == "failed" {
+        "Use your browser menu to install memento."
+    } else { "" }
+    InstallPlan { state: next, release: true, status }
+}
+
+priv fn installation_state(input: InstallEvent) -> InstallPlan {
+    let state = input.state
+    match input.event {
+        "offer" => installation_offer(state)
+        "request" => installation_request(state)
+        "done" | "failed" => installation_complete(input)
+        "installed" => InstallPlan {
+            state: InstallState {
+                installed: true,
+                generation: state.generation + 1
+            },
+            release: true,
+            label: "Offline access"
+        }
+        "ready" => InstallPlan {
+            state,
+            show: state.offered,
+            status: "Ready for offline use on this device."
+        }
+        "unavailable" => InstallPlan {
+            state,
+            show: state.offered,
+            status: "Offline files unavailable. Open this page online to retry."
+        }
+        "unsupported" => InstallPlan {
+            state,
+            show: state.offered,
+            status: "Installation and offline access require HTTPS."
+        }
+        _ => InstallPlan { state, show: state.offered }
+    }
+}
+
+@export("mm_install_event")
+pub fn web_install(raw: [u8], mut dest: [u8]) -> u32 {
+    if raw.len() > 4096 { return 0 }
+    let text = std.text.from_utf8_slice(raw) ?? ""
+    let .Some(event) = (try std.json.decode<InstallEvent>(text)).ok() else { return 0 }
+    let encoded = std.json.encode(installation_state(event))
+    if dest.len() >= encoded.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}

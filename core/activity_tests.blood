@@ -1,0 +1,167 @@
+namespace memento
+
+test "activity equivalents fill a contiguous prefix of lived weeks" {
+    for minutes in [0i32, 1, 45, 480, 1440] {
+        for age in [0i32, 1, 35, 129] {
+            let elapsed = weeks(age)
+            for i in 0..weeks(130) {
+                assert marked(i, minutes, elapsed) == (i < equivalent(elapsed, minutes))
+                if i >= elapsed { assert !marked(i, minutes, elapsed) }
+            }
+        }
+    }
+    assert share(480) == 333
+}
+
+test "terminal settings are atomic and views always include the full life" {
+    let v = View {}
+    let today = std.time.parse_date("2026-12-27")?
+    assert change(mut v, "life 21 72", today)
+    assert v.age == 21
+    assert !change(mut v, "life 100 72", today)
+    assert v.age == 21
+    assert change(mut v, "task 75 Deep work", today)
+    assert !change(mut v, "task 2000 Impossible", today)
+    assert v.minutes == 75 && v.label == "Deep work"
+    assert change(mut v, "all", today) && v.display == "all"
+    assert chart(v, 52, false).contains(" 71  ")
+    assert change(mut v, "fit", today) && v.display == "fit"
+    assert compact(v, 80, false).contains(" 70  ")
+    assert change(mut v, "off", today) && v.minutes == 0
+    assert change(mut v, "shape square", today) && v.shape == "square"
+    assert change(mut v, "milestone College Years 2026-12-27 2027-01-03", today)
+    assert v.milestones.len() == 1 && v.milestones[0].end_week == v.milestones[0].start_week + 1
+    let mapped = v.milestones[0].start_week
+    assert change(mut v, "life 22 72", today)
+    assert v.milestones[0].start_week == mapped + 52
+    assert !change(mut v, "milestone Broken 2027-01-03 2026-12-27", today)
+    assert change(mut v, "unmilestone College Years", today) && v.milestones.is_empty()
+    assert change(mut v, "profile Family", today)
+    assert v.profile_name == "Family" && v.age == 35 && v.span == 80
+    assert v.profiles.len() == 2
+    assert change(mut v, "life 44 88", today)
+    assert change(mut v, "profile default", today)
+    assert v.profile_name == "default" && v.age == 22 && v.span == 72
+    assert change(mut v, "profile Family", today)
+    assert v.profile_name == "Family" && v.age == 44 && v.span == 88
+}
+
+test "profiles for many loved ones persist without a small fixed ceiling" {
+    let v = View {}
+    let today = std.time.parse_date("2026-12-27")?
+    for n in 1..24 {
+        let name = "Loved one ${n}"
+        assert change(mut v, "profile ${name}", today)
+        assert v.profile_name == name
+    }
+    assert v.profiles.len() == 24
+    assert change(mut v, "profile Loved one 1", today)
+    assert v.profile_name == "Loved one 1"
+    assert v.age == 35 && v.span == 80
+}
+
+test "plain output and export preserve the present and escape labels" {
+    let v = View { age: 0, span: 1, minutes: 1440 }
+    assert chart(v, 52, false).contains("◉")
+    assert !chart(v, 52, false).contains("■")
+    assert csv(0, 1, 480, "Read, write").contains("1,0,1,current,\"None\",0,0\n")
+    assert !safe_label("=formula")
+    assert !safe_label("\u{1b}[0m")
+    assert !safe_label("a\nb")
+}
+
+test "terminal estimate changes require an explicit edit, never an arrow or plus key" {
+    let v=View {}
+    let c=Controls {}
+    let today=std.time.parse_date("2026-12-27")?
+    key(mut v,mut c,27,today)
+    key(mut v,mut c,'[',today)
+    key(mut v,mut c,'C',today)
+    assert v.age == 35 && v.span == 80
+    assert c.notice.contains("deliberate edit")
+    key(mut v,mut c,'+',today)
+    assert v.age == 35 && v.span == 80
+    assert change(mut v,"life 36 82",today)
+    assert v.age == 36 && v.span == 82
+}
+
+test "compact glyphs account for all 52 weeks including the present" {
+    for minutes in [0i32, 1, 30, 480, 720, 1440] {
+        for age in 0..80 {
+            let line = packed_year(View { age:35, minutes, shape:"square" }, age.to_i32(), weeks(35), false)
+            let dots: i32 = 0
+            for c in line.chars() {
+                if c == '●' || c == '○' || c == '◉' || c == '▣' || c == '■' || c == '▪' || c == '◆' || c == '□' { dots += 1 }
+            }
+            assert dots == 52
+        }
+    }
+}
+
+test "CSV uses the same inactive label and validates its file type" {
+    let text = activity_csv(1, 2, 0, "Private activity")
+    assert text == csv(1, 2, 0, "None")
+    assert !text.contains("Private activity")
+    assert export_matches("csv", text)
+    assert !export_matches("png", text)
+    assert !export_matches("csv", CSV_HEADER)
+    assert !export_matches("csv", "week,age,week_in_year,invalid")
+    assert !export_matches("png", b"\x89PNG\r\n\x1a\n")
+}
+
+test "terminal PNG passes the native export envelope check" {
+    let data = week_image(View { age: 0, span: 1 })
+    assert export_matches("png", data.view_of())
+    assert !export_matches("csv", data.view_of())
+}
+
+test "saved activities use only lived time and share a daily budget" {
+    let today = std.time.parse_date("2026-12-27")?
+    let v = View { minutes: 480, label: "Sleep" }
+    assert change(mut v, "task 60 Reading", today)
+    assert v.activities.len() == 2 && v.minutes == 540
+    assert !change(mut v, "task 901 Extra", today)
+    assert v.minutes == 540
+    assert activity_id(v.activities, v.minutes, 1820, 606) == 1
+    assert activity_id(v.activities, v.minutes, 1820, 607) == 2
+    assert activity_id(v.activities, v.minutes, 1820, 682) == 2
+    assert activity_id(v.activities, v.minutes, 1820, 683) == 0
+    assert change(mut v, "task 900 Extra", today)
+    assert activity_id(v.activities, v.minutes, 1820, 1819) == 3
+    assert activity_id(v.activities, v.minutes, 1820, 1820) == 0
+    assert change(mut v, "off", today)
+    assert v.minutes == 0 && v.activities.len() == 3
+    assert change(mut v, "on", today) && v.minutes == 1440
+    assert change(mut v, "untask Reading", today) && v.minutes == 1380
+    assert change(mut v, "task 30 Extra", today) && v.minutes == 510
+    let empty = View { age: 0 }
+    assert !change(mut empty, "task 1 Reading", today)
+}
+
+test "interactive arguments preserve a legacy entry and profile switching preserves order" {
+    let v = View { minutes: 480, label: "Sleep" }
+    assert options(mut v, ["--minutes","60","--activity","Read"], true)
+    assert v.minutes == 540 && v.activities.len() == 2
+    assert choose_profile(mut v, "Family", "open", 20, 80)
+    assert v.activities.is_empty() && v.minutes == 0
+    assert choose_profile(mut v, "default", "select", 0, 0)
+    assert v.activities[0].name == "Sleep" && v.activities[1].name == "Read"
+    assert !options(mut v, ["--minutes","901","--activity","Work"], true)
+    assert v.minutes == 540
+    assert activity_csv(v.age, v.span, 0, v.label, v.activities) == csv(v.age, v.span, 0, "None")
+}
+
+test "rounding a series of short activities never creates extra weeks" {
+    let items: Vec<Activity> = []
+    for i in 0..24 { items.push(Activity { name: "Hour $i", minutes: 60 }) }
+    for age in [0i32, 1, 35, 129] {
+        let elapsed = weeks(age)
+        let rows = allocations(items, elapsed)
+        let next: i32 = 0
+        for row in rows {
+            assert row.first == next && row.end >= next && row.end <= elapsed
+            next = row.end
+        }
+        assert next == elapsed
+    }
+}

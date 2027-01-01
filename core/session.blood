@@ -1,0 +1,94 @@
+namespace memento
+
+@derive(std.Json, Copy)
+priv struct Capabilities {
+    priv secure: bool
+    priv file: bool
+    priv crypto: bool
+    priv worker: bool
+    priv installed: bool
+    priv mobile: bool
+    priv mac: bool
+    priv persistent: bool
+    priv sample: bool
+    priv first: bool
+    priv had_table: bool
+    priv install_link: bool
+}
+
+@derive(std.Json)
+priv struct SessionPlan {
+    priv open_store: bool
+    priv register_worker: bool
+    priv transfer: bool
+    priv install: str
+    priv installed: bool
+    priv status: str
+    priv description: str
+    priv state: str
+    priv customize: bool
+    priv reload: bool
+    priv show_install: bool
+}
+
+priv fn install_label(host: Capabilities) -> str {
+    if host.installed { return "Offline access" }
+    if host.mobile { return "Add to Home Screen" }
+    if host.mac { return "Add to Dock" }
+    "Install app"
+}
+
+priv fn session_plan(host: Capabilities) -> SessionPlan {
+    let origin = host.secure && !host.file
+    let persistent = origin && host.crypto && host.persistent
+    let status = if persistent {
+        if host.sample { "Example table · No account needed" }
+        else { "Encrypted on this device" }
+    } else if host.sample { "Example · Temporary session" }
+    else { "Temporary · Changes won’t persist" }
+    let state = if !persistent { "temporary" }
+        else if host.sample { "sample" }
+        else { "saved" }
+    let description = if persistent {
+        "Your tables are encrypted on this device. This browser opens them automatically. Anyone using this browser profile can see them."
+    } else {
+        "Temporary session. Changes disappear when you leave. No tables are saved to disk by memento."
+    }
+    SessionPlan {
+        open_store: origin && host.crypto,
+        register_worker: origin && host.worker,
+        transfer: host.secure && host.crypto,
+        install: install_label(host),
+        installed: host.installed,
+        status,
+        state,
+        description,
+        customize: host.sample,
+        reload: !host.first && host.had_table && host.sample,
+        show_install: host.first && host.install_link
+    }
+}
+
+@export("mm_session")
+pub fn browser_session(raw: [u8], mut dest: [u8]) -> u32 {
+    if raw.len() > 4096 { return 0 }
+    let text = std.text.from_utf8_slice(raw) ?? ""
+    let .Some(host) = (try std.json.decode<Capabilities>(text)).ok() else { return 0 }
+    let encoded = std.json.encode(session_plan(host))
+    if dest.len() >= encoded.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}
+
+// A new foreground activation supersedes the pending restore. Verify the
+// Dock again at the deferred callback before revealing the desktop field.
+@export("mm_desktop_transition")
+pub fn desktop_transition(dock: i32, deferred: i32, reduced: i32, mut transition: [f64]) -> i32 {
+    if transition.len() != 3 { return -1 }
+    let suppress = dock != 0
+    transition[0] = if suppress { 0.0 } else { 1.0 }
+    transition[1] = if reduced != 0 { 0.0 } else if suppress { 0.06 } else { 0.18 }
+    transition[2] = if suppress { 0.0 } else { 0.32 }
+    if deferred != 0 && suppress { return 0 }
+    if deferred == 0 && !suppress { return 2 }
+    1
+}

@@ -1,0 +1,177 @@
+namespace memento
+
+@derive(std.Json, Eq)
+priv struct Activity {
+    priv name: str
+    priv minutes: i32
+}
+
+@derive(std.Json)
+priv struct Allocation {
+    priv name: str
+    priv minutes: i32
+    priv first: i32
+    priv end: i32
+}
+
+// Legacy profiles contain just task/minutes. For a saved list, minutes is
+// the visible total. Zero hides the overlay without losing any entries.
+priv fn activities_for(items: Vec<Activity>, label: str, minutes: i32) -> Vec<Activity> {
+    if items.is_empty() && minutes > 0 { return [Activity { name: label.clone(), minutes }] }
+    items.clone()
+}
+
+priv fn daily_total(items: Vec<Activity>) -> i32 {
+    let sum: i32 = 0
+    for item in items { sum += item.minutes }
+    sum
+}
+
+priv fn valid_activities(items: Vec<Activity>, minutes: i32) -> bool {
+    if items.is_empty() { return minutes >= 0 && minutes <= 1440 }
+    if items.len() > 1440 { return false }
+    let sum: i32 = 0
+    for i in 0..items.len() {
+        let item = items[i]
+        if !safe_label(item.name) || item.minutes < 1 || item.minutes > 1440 - sum { return false }
+        sum += item.minutes
+        for j in 0..i { if items[j].name == item.name { return false } }
+    }
+    minutes == 0 || minutes == sum
+}
+
+// Half-open intervals, oldest week first. Round cumulative boundaries once.
+// Even many short activities can never claim more dots than have elapsed.
+priv fn allocations(items: Vec<Activity>, elapsed: i32) -> Vec<Allocation> {
+    let result: Vec<Allocation> = []
+    let used: i32 = 0
+    let first: i32 = 0
+    for item in items {
+        used += item.minutes
+        let end = equivalent(elapsed, used)
+        result.push(Allocation { name: item.name.clone(), minutes: item.minutes, first, end })
+        first = end
+    }
+    result
+}
+
+// One-based activity ID. Zero always means an ordinary week.
+priv fn activity_id(items: Vec<Activity>, minutes: i32, elapsed: i32, index: i32) -> i32 {
+    if index < 0 || index >= elapsed || index >= equivalent(elapsed, minutes) { return 0 }
+    if items.is_empty() { return 1 }
+    let used: i32 = 0
+    for i in 0..items.len() {
+        used += items[i].minutes
+        if index < equivalent(elapsed, used) { return i.to_i32() + 1 }
+    }
+    0
+}
+
+priv fn review_task(v: View, edit: TableEdit) -> Review {
+    let basic = review_activity(edit)
+    if basic.result != "ok" { return basic.clone() }
+    if v.age == 0 { return Review { result: "empty" } }
+    let items = activities_for(v.activities, v.label, v.minutes)
+    let used = daily_total(items)
+    let found = false
+    let before: i32 = 0
+    for item in items {
+        if item.name == edit.original || (edit.original.is_empty() && item.name == edit.name) {
+            if edit.action == "add" { return Review { result: "duplicate" } }
+            used -= item.minutes
+            found = true
+        } else if item.name == edit.name { return Review { result: "duplicate" } }
+        if !found { before += item.minutes }
+    }
+    if !edit.original.is_empty() && !found { return Review { result: "missing" } }
+    if edit.minutes > 1440 - used { return Review { result: "budget", first: 1440 - used } }
+    let elapsed = weeks(v.age)
+    Review { result: "ok", first: equivalent(elapsed, before), last: equivalent(elapsed, before + edit.minutes) }
+}
+
+priv fn update_task(mut v: View, edit: TableEdit) -> bool {
+    let items = activities_for(v.activities, v.label, v.minutes)
+    if edit.action == "off" || edit.action == "on" {
+        v.minutes = if edit.action == "off" { 0 } else { daily_total(items) }
+        v.activities = move items
+        return true
+    }
+    let remove = edit.action == "untask"
+    if !remove && review_task(v, edit).result != "ok" { return false }
+    let key = if edit.original.is_empty() { edit.name.clone() } else { edit.original.clone() }
+    let next: Vec<Activity> = []
+    let found = false
+    for item in items {
+        if item.name == key {
+            found = true
+            if !remove { next.push(Activity { name: edit.name.clone(), minutes: edit.minutes }) }
+        } else { next.push(item.clone()) }
+    }
+    if !found {
+        if remove { return false }
+        next.push(Activity { name: edit.name.clone(), minutes: edit.minutes })
+    }
+    if !remove || v.minutes != 0 { v.minutes = daily_total(next) }
+    v.label = if next.is_empty() { "Sleep" } else { next[0].name.clone() }
+    v.activities = move next
+    true
+}
+
+// Supply one ID per elapsed week to AppKit only when the profile changes.
+@export("mm_activity_slots")
+pub fn activity_slots(durations: [i32], mut slots: [i32]) -> bool {
+    if slots.len() > weeks(LIMIT).to_u64() { return false }
+    let sum: i32 = 0
+    for minutes in durations {
+        if minutes < 1 || minutes > 1440 - sum { return false }
+        sum += minutes
+    }
+    let start = 0u64
+    sum = 0
+    for i in 0..durations.len() {
+        sum += durations[i]
+        let end = equivalent(slots.len().to_i32(), sum).to_u64()
+        for j in start..end { slots[j] = i.to_i32() + 1 }
+        start = end
+    }
+    for j in start..slots.len() { slots[j] = 0 }
+    true
+}
+
+priv fn task_color(id: i32) -> str {
+    match (id - 1) % 6 {
+        0 => "\u{1b}[38;5;122m"
+        1 => "\u{1b}[38;5;222m"
+        2 => "\u{1b}[38;5;147m"
+        3 => "\u{1b}[38;5;117m"
+        4 => "\u{1b}[38;5;215m"
+        _ => "\u{1b}[38;5;150m"
+    }
+}
+
+// Monochrome terminals still distinguish adjacent blocks without relying on hue.
+priv fn task_symbol(id: i32) -> str {
+    match (id - 1) % 6 {
+        0 => "◆"
+        1 => "▲"
+        2 => "▼"
+        3 => "◈"
+        4 => "◐"
+        _ => "◑"
+    }
+}
+
+priv fn task_legend(v: View, color: bool, width: i32 = 0) -> str {
+    let out = ""
+    let rows = allocations(activities_for(v.activities, v.label, v.minutes), weeks(v.age))
+    for i in 0..rows.len() {
+        let row = rows[i]
+        if i > 0 { out.push(if width > 0 { "\n" } else { "  ·  " }) }
+        if color { out.push(task_color(i.to_i32() + 1)) }
+        let symbol = if !color && (rows.len() > 1 || v.shape == "square") { "${task_symbol(i.to_i32() + 1)} " } else { "" }
+        let line = "$symbol${row.name} ${row.minutes} ${word(v.lang, "min/day")} ≈ ${row.end - row.first} ${word(v.lang, "weeks")}"
+        if width > 0 { out.push(clipped(line, width)) } else { out.push(line) }
+        if color { out.push("\u{1b}[0m") }
+    }
+    out
+}

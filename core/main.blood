@@ -1,0 +1,278 @@
+namespace memento
+
+priv struct View {
+    priv lang: str = "en"
+    priv revision: i64 = 0
+    priv profile_name: str = "default"
+    priv age: i32 = DEFAULT_AGE
+    priv span: i32 = DEFAULT_SPAN
+    priv minutes: i32 = 0
+    priv activities: Vec<Activity> = []
+    priv label: str = "Sleep"
+    priv theme: str = "blood-red"
+    priv shape: str = "circle"
+    priv milestones: Vec<Milestone> = []
+    priv profiles: Vec<SavedProfile> = []
+    priv display: str = "fit"
+    priv png: bool = false
+    priv plain: bool = false
+    priv as_csv: bool = false
+}
+
+priv const USAGE: str = "memento [--lang en|es|fr|pt|ja] [--age 35] [--life 80] [--minutes 480] [--activity Sleep] [--theme blood-red|passive-blue] [--shape circle|square] [--plain | --csv | --png | --text | --image]\n"
+priv const HELP: str = "Minutes per day from 0 to 1440. Pipe output for the whole chart.\nAge and estimate change only after an explicit edit. S review/edit, T task, P profile, G shape, C theme, X toggle, ? help, Q quit.\nPress : for commands, then Enter:\n  life 42 85         set age and estimated lifespan in years\n  profile Family     switch to or create a separate local table\n  task 90 Reading    add or update a daily average (1440 minutes total)\n  theme passive-blue change the shared palette (or theme blood-red)\n  shape square       choose square or circle week marks\n  milestone College years 2026-01-10 2029-05-20\n                     mark a date or date range with endpoint brackets\n  unmilestone College years remove a milestone\n  untask Reading     remove an activity\n  off / on           hide / restore saved activities\n  all / fit          detailed weeks / automatic full table\n  text / image       compact characters / iTerm2 graphics\n  help / q           show commands / quit\n"
+
+priv fn number(s: str) -> i32 { std.num.parse_i32(s) ?? -1 }
+priv fn valid_theme(s: str) -> bool { s == "blood-red" || s == "passive-blue" }
+priv fn valid_shape(s: str) -> bool { s == "circle" || s == "square" }
+
+priv fn options(mut v: View, args: Vec<str>, interactive: bool = false) -> bool {
+    let requested = false
+    let duration = v.minutes
+    let label = v.label.clone()
+    let i = 0u64
+    while i < args.len() {
+        let key = args[i]
+        i += 1
+        if key == "--png" { v.png = true; continue }
+        if key == "--image" || key == "--text" { v.display = if key == "--image" { "image" } else { "text" }; continue }
+        if key == "--plain" { v.plain = true; continue }
+        if key == "--csv" { v.as_csv = true; continue }
+        if i >= args.len() { return false }
+        let value = args[i]
+        i += 1
+        match key {
+            "--lang" => { let language = language_code(value); if language.is_empty() { return false }; v.lang = language.clone() }
+            "--age" => v.age = number(value)
+            "--life" => v.span = number(value)
+            "--minutes" => { requested = true; duration = number(value) }
+            "--activity" => { requested = true; label = value.clone() }
+            "--theme" => { if !valid_theme(value) { return false }; v.theme = value.clone() }
+            "--shape" => { if !valid_shape(value) { return false }; v.shape = value.clone() }
+            _ => return false
+        }
+    }
+    if validate(v.age, v.span) != 0 || duration < 0 || duration > 1440 || !safe_label(label) { return false }
+    if !requested { return true }
+    if interactive && !v.plain && !v.png && !v.as_csv && (!v.activities.is_empty() || v.minutes > 0) {
+        if duration == 0 { return update_task(mut v, TableEdit { action: "off" }) }
+        return update_task(mut v, TableEdit { action: "activity", name: move label, minutes: duration })
+    }
+    v.minutes = duration
+    v.label = move label
+    v.activities = []
+    true
+}
+
+priv fn change(mut v: View, line: str, today: std.time.Date) -> bool {
+    let parts = line.split(" ")
+    if parts.len() >= 2 && parts[0] == "profile" {
+        let name = std.text.join(parts.slice(1, parts.len()), " ")
+        return choose_profile(mut v, name, "open", DEFAULT_AGE, DEFAULT_SPAN)
+    }
+    if line == "off" || line == "on" { return update_task(mut v, TableEdit { action: line.clone() }) }
+    if parts.len() >= 2 && parts[0] == "untask" {
+        return update_task(mut v, TableEdit { action: "untask", name: std.text.join(parts.slice(1, parts.len()), " ") })
+    }
+    if line == "theme blood-red" || line == "theme passive-blue" {
+        v.theme = if line == "theme blood-red" { "blood-red" } else { "passive-blue" }
+        return true
+    }
+    if line == "shape circle" || line == "shape square" {
+        v.shape = if line == "shape circle" { "circle" } else { "square" }
+        return true
+    }
+    if parts.len() >= 3 && parts[0] == "milestone" {
+        let last = parts[parts.len() - 1]
+        let has_end = parts.len() >= 4 && (try std.time.parse_date(parts[parts.len() - 2])).ok() is .Some(_)
+        let start_at = if has_end { parts.len() - 2 } else { parts.len() - 1 }
+        if start_at <= 1 { return false }
+        let name = std.text.join(parts.slice(1, start_at), " ")
+        let start = parts[start_at]
+        let end = if has_end { last } else { "" }
+        let .Some(mark) = make_milestone(name, start, end, today, v.age, v.span) else { return false }
+        return insert_mark(mut v, mark)
+    }
+    if parts.len() >= 2 && parts[0] == "unmilestone" {
+        let name = std.text.join(parts.slice(1, parts.len()), " ")
+        return remove_mark(mut v, name)
+    }
+    if line == "all" || line == "fit" || line == "text" || line == "image" {
+        v.display = line.clone()
+        return true
+    }
+    if parts.len() < 3 { return false }
+    let value = number(parts[1])
+    if parts[0] == "life" && parts.len() == 3 {
+        let span = number(parts[2])
+        if validate(value, span) != 0 { return false }
+        if !rebase_age(mut v, value) { return false }
+        v.span = span
+        return true
+    }
+    if parts[0] == "task" && value >= 0 && value <= 1440 {
+        let label = std.text.join(parts.slice(2, parts.len()), " ")
+        return update_task(mut v, TableEdit { action: if value == 0 { "untask" } else { "activity" }, name: move label, minutes: value })
+    }
+    false
+}
+
+priv fn decimal(tenths: i32) -> str { "${tenths / 10}.${tenths % 10}" }
+
+priv fn cell(state: i32, active: bool, color: bool, theme: str, shape: str) -> str {
+    if !color {
+        if state == 1 { return if shape == "square" { "▣" } else { "◉" } }
+        if active { return if state == 0 { "■" } else { "▪" } }
+        return if shape == "square" { if state == 0 { "■" } else { "□" } }
+            else { if state == 0 { "●" } else { "○" } }
+    }
+    if state == 1 { return if shape == "square" { "\u{1b}[1;38;5;196m▣" } else { "\u{1b}[1;38;5;196m◉" } }
+    if active { return if state == 0 { "\u{1b}[38;5;122m■" } else { "\u{1b}[38;5;73m□" } }
+    let past = if theme == "passive-blue" {
+        if shape == "square" { "\u{1b}[38;5;110m■" } else { "\u{1b}[38;5;110m●" }
+    } else if shape == "square" { "\u{1b}[38;5;167m■" } else { "\u{1b}[38;5;167m●" }
+    if state == 0 { past } else { if shape == "square" { "\u{1b}[38;5;245m□" } else { "\u{1b}[38;5;245m○" } }
+}
+
+priv fn week_cell(v: View, index: i32, color: bool) -> str {
+    let out = ""
+    for mark in v.milestones {
+        if mark.start_week == index { out.push(if color { "\u{1b}[38;5;80m⟦\u{1b}[0m" } else { "⟦" }) }
+    }
+    let id = activity_id(v.activities, v.minutes, weeks(v.age), index)
+    if id > 0 {
+        if color { out.push(task_color(id)) }
+        if !color && (v.activities.len() > 1 || v.shape == "square") { out.push(task_symbol(id)) }
+        else { out.push(if v.shape == "square" || !color { "■" } else { "●" }) }
+    } else { out.push(cell(week_state(index, weeks(v.age)), false, color, v.theme, v.shape)) }
+    for mark in v.milestones {
+        if mark.end_week == index { out.push(if color { "\u{1b}[38;5;80m⟧\u{1b}[0m" } else { "⟧" }) }
+    }
+    out
+}
+
+priv fn milestone_summary(v: View, color: bool) -> str {
+    let out = ""
+    for mark in v.milestones {
+        let cyan = if color { "\u{1b}[38;5;80m" } else { "" }
+        let reset = if color { "\u{1b}[0m" } else { "" }
+        out.push("\n  $cyan⟦$reset${mark.name}$cyan⟧$reset  ${word(v.lang, "weeks")} ${mark.start_week + 1}–${mark.end_week + 1}")
+    }
+    out
+}
+
+priv fn chart(v: View, cols: i32, color: bool) -> str {
+    let elapsed = weeks(v.age)
+    let count = weeks(v.span)
+    let reset = if color { "\u{1b}[0m" } else { "" }
+    let out = "memento   /   ${v.profile_name}   /   ${word(v.lang, "Age")} ${v.age}   /   ${v.span} ${word(v.lang, "years")}\n"
+    out.push("$elapsed ${word(v.lang, "weeks lived")}   ${count - elapsed} ${word(v.lang, "weeks left")}   ${decimal(percent(v.age, v.span))}% ${word(v.lang, "lived")}\n")
+    out.push("${word(v.lang, "Estimate, not a prediction. 52 weeks per year.")}\n")
+    if v.minutes > 0 { out.push("${task_legend(v, color)}\n") }
+    out.push("${cell(0, false, color, v.theme, v.shape)}$reset ${word(v.lang, "lived")}  ${cell(1, false, color, v.theme, v.shape)}$reset ${word(v.lang, "now")}  ${cell(2, false, color, v.theme, v.shape)}$reset ${word(v.lang, "remaining")}")
+    out.push(milestone_summary(v, color))
+    out.push("\n")
+    for i in 0..count {
+        let col = i % cols
+        if col == 0 {
+            if i > 0 { out.push("$reset\n") }
+            let age = year_at(i)
+            if age < 100 { out.push(" ") }
+            if age < 10 { out.push(" ") }
+            out.push("$age  ")
+        } else if col % 13 == 0 { out.push(" ") }
+        out.push(week_cell(v, i, color))
+    }
+    out.push("$reset\n")
+    out
+}
+
+priv fn terminal() -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let v = View {}
+    let locale = std.sys.Env.var("MEMENTO_LANG") ?? std.sys.Env.var("LC_ALL") ?? std.sys.Env.var("LANG") ?? "en"
+    let detected = language_code(locale)
+    if !detected.is_empty() { v.lang = detected.clone() }
+    if args.contains("--help") {
+        let i = 0u64
+        while i + 1 < args.len() {
+            if args[i] == "--lang" { v.lang = language_code(args[i + 1]) }
+            i += 1
+        }
+        std.sys.Stdio.write_out("$USAGE${guide_text(v.lang)}")?
+        return 0
+    }
+    let .Some(user) = std.sys.home_dir() else { return 1 }
+    let dir = std.sys.Env.var("MEMENTO_DIR") ?? std.path.join(user, ".memento")
+    let .Some(initial) = read_profile(dir) else {
+        std.sys.Stdio.eprintln("${word(v.lang, "Cannot read the memento profile.")} $dir/profile.json")
+        return 1
+    }
+    apply_profile(mut v, initial)
+    if args.len() == 2 && args[0] == "--overlay" {
+        let cols = number(args[1])
+        if std.sys.Stdio.is_tty(1) || (cols != 26 && cols != 52 && cols != 104 && cols != 130 && cols != 260) { return 2 }
+        std.sys.Stdio.write_out(week_image(v, cols).view_of())?
+        return 0
+    }
+    if args.len() == 1 && args[0] == "--desktop-edit" {
+        let raw = std.sys.Stdio.read_all_bytes(4096)?
+        if !menu_edit(mut v, raw.to_str() ?? "") { return 2 }
+        if !persist(mut v, dir) { return 3 }
+        return 0
+    }
+    if args.len() == 1 && args[0] == "--desktop-model" {
+        let total = weeks(v.span)
+        let elapsed = weeks(v.age)
+        let left = remaining(v.age, v.span)
+        let marks = ""
+        for i in 0..total { marks.push(if marked(i, v.minutes, elapsed) { "1" } else { "0" }) }
+        let profile = std.json.encode(initial)
+        std.sys.Stdio.write_out("{\"profile\":$profile,\"total\":$total,\"elapsed\":$elapsed,\"remaining\":$left,\"weeksPerYear\":$WEEKS,\"activity\":\"$marks\"}")?
+        return 0
+    }
+    if args.len() == 1 && args[0] == "--profile" {
+        std.sys.Stdio.write_out(std.json.encode(initial))?
+        return 0
+    }
+    if args.len() == 1 && args[0] == "--save-profile" {
+        let raw = std.sys.Stdio.read_all_bytes(1048576)?
+        let .Some(p) = parse_profile(raw.to_str() ?? "") else { return 2 }
+        let .Some(saved) = commit(dir, p)? else { return 3 }
+        std.sys.Stdio.write_out(std.json.encode(saved))?
+        return 0
+    }
+    let tty = std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) && std.sys.Env.var("TERM") != .Some("dumb")
+    if !options(mut v, args, tty) {
+        std.sys.Stdio.eprintln("${word(v.lang, "Invalid settings")} · 0 <= --age < --life <= 130 · --minutes 0–1440\n$USAGE${guide_text(v.lang)}")
+        return 2
+    }
+    if v.png {
+        if std.sys.Stdio.is_tty(1) || v.as_csv || v.plain {
+            std.sys.Stdio.eprintln("${word(v.lang, "Save the image with")} memento --png > weeks.png")
+            return 2
+        }
+        std.sys.Stdio.write_out(week_image(v).view_of())?
+        return 0
+    }
+    if v.as_csv {
+        std.sys.Stdio.write_out(activity_csv(v.age, v.span, v.minutes, v.label, v.activities))?
+        return 0
+    }
+    let interactive = !v.plain && tty
+    if !interactive {
+        std.sys.Stdio.write_out(chart(v, 52, false))?
+        return 0
+    }
+    let color = std.sys.Env.var("NO_COLOR").is_none()
+    let iterm = std.sys.Env.var("TERM_PROGRAM") == .Some("iTerm.app") && std.sys.Env.var("TMUX").is_none() && std.sys.Env.var("STY").is_none()
+    if snapshot(v) != initial && !persist(mut v, dir) { return 1 }
+    live(mut v, color, iterm, dir, std.time.local(std.sys.Clock.wall())?.date)?
+    0
+}
+
+pub fn main() -> u8 needs { std.os.Libc } {
+    provide { std.sys.SystemEnv, std.sys.SystemStdio, std.sys.Tty.Live, std.sys.Poll.Live, std.sys.SystemFs, std.sys.Clock.Live } {
+        terminal() ?? 1
+    }
+}

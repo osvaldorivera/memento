@@ -1,0 +1,192 @@
+namespace memento
+
+test "every valid age and estimate partitions into complete years" {
+    for span in 1..131i32 {
+        for age in 0..span {
+            assert mm_validate(age, span) == 0
+            let elapsed = mm_weeks(age)
+            assert elapsed + mm_remaining(age, span) == mm_weeks(span)
+            assert mm_age(elapsed) == age && mm_week(elapsed) == 1
+            assert mm_state(elapsed, elapsed) == 1
+            assert mm_percent(age, span) >= 0 && mm_percent(age, span) < 1000
+        }
+    }
+}
+
+test "mobile breakpoint and largest table preserve all 6760 marks" {
+    for width in [280.0f64, 749.99, 750.0, 2560.0] {
+        let cols = mm_columns(width)
+        let count = mm_weeks(130)
+        assert cols == (if width < 750.0 { 52 } else { 104 })
+        for i in 0..count {
+            assert mm_hit(mm_x(i, cols), mm_y(i, cols), cols, count) == i
+            assert mm_age(i) * 52 + mm_week(i) - 1 == i
+        }
+    }
+}
+
+test "one pour finishes without reversing either chamber" {
+    let top = 2.0
+    let bottom = -2.0
+    for i in 0..109 {
+        let t = i.to_f64() / 2.0
+        let a = mm_sand(t, 0)
+        let b = mm_sand(t, 1)
+        assert a <= top && b >= bottom
+        top = a
+        bottom = b
+    }
+    assert top == 0.0
+    assert mm_sand(0.1, 1) == mm_sand(0.0, 1)
+}
+
+test "the turn continues smoothly across successive pours" {
+    assert mm_turn(-1.0) == mm_turn(0.0)
+    assert mm_turn(99.0) > mm_turn(54.0)
+    assert (mm_turn(10048.0) - mm_turn(10000.0) - 6.283185307179586).abs() < 0.000001
+    assert mm_pour(-1.0) == 0.0
+    assert mm_pour(53.5) == 1.0
+    for i in 0..540 {
+        let t = i.to_f64() / 10.0
+        assert mm_turn(t) <= mm_turn(t + 0.1)
+        assert mm_pour(t) <= mm_pour(t + 0.1)
+    }
+}
+
+test "profile serialization updates only the active saved table" {
+    let v = View {}
+    let today = std.time.parse_date("2026-12-27")?
+    assert change(mut v, "profile Partner", today)
+    assert change(mut v, "life 48 94", today)
+    assert change(mut v, "milestone Graduation 2004-06-01", today)
+    let profile = with_active_saved(snapshot(v))
+    assert profile.profiles.len() == 2
+    assert profile.profiles[0].age == 35
+    assert profile.profiles[1].age == 48
+    assert profile.profiles[1].milestones.len() == 1
+    let raw = std.json.encode(profile)
+    assert parse_profile(raw) == .Some(profile)
+}
+
+test "rejected documents cannot become saved tables" {
+    let p = snapshot(View {})
+    p.age = p.span
+    assert parse_profile(std.json.encode(p)) == .None
+    p.age = 0
+    p.minutes = 1441
+    assert parse_profile(std.json.encode(p)) == .None
+    p.minutes = 0
+    p.revision = -1
+    assert parse_profile(std.json.encode(p)) == .None
+    assert parse_profile("{}") == .None
+    assert parse_profile("null") == .None
+}
+
+test "date ranges retain ordering around leap day" {
+    let today = std.time.parse_date("2024-02-29")?
+    assert milestone_week(std.time.parse_date("2024-02-22")?, today, 1) == 51
+    assert milestone_week(std.time.parse_date("2024-03-07")?, today, 1) == 53
+}
+
+test "tilted sand conserves both charges even when the neck is horizontal" {
+    let total = mm_charge()
+    let unit = fill_volume(1.27, true)
+    for axis in [-1.0f64, -0.981627, -0.96, -0.81, -0.741, -0.6, -0.001, 0.0, 0.1, 0.8, 1.0] {
+        for charge in [0.01f64, 0.25, 1.0, total] {
+            let level = mm_level(charge, axis)
+            assert (tilted_volume(level, axis) / unit - charge).abs() < 0.001
+        }
+    }
+    assert (mm_level(1.0, 1.0) - 1.27).abs() < 0.001
+    assert (mm_level(total - 1.0, -1.0) + 1.18).abs() < 0.001
+}
+
+test "a flip reverses the pour and stalled or empty sources stay dry" {
+    assert mm_discharge(0.0, 0.8, 1.0, 0.1) == 0.0
+    assert mm_discharge(0.6, -0.1, 0.1, 0.1) == 0.0
+    assert mm_discharge(1.0, 1.0, 0.0, 0.1) == 0.0
+    let flow = mm_discharge(1.0, 1.0, 0.9, 0.1)
+    assert flow > 0.0 && flow < 0.002
+    assert mm_discharge(-1.0, 1.0, 0.9, 3.0) == -flow
+    assert mm_discharge(1.0, 0.4, 0.000001, 0.1) <= 0.000001
+}
+
+test "a fresh stream takes time to reach the bed and the apex stays under the outlet" {
+    assert mm_front(-1.0) == 0.0
+    assert mm_front(0.35) < 1.15 && mm_front(0.4) > 1.15
+    assert mm_front(1.0) == mm_front(60.0)
+    for c in [0.981627f64, 0.96, 1.0] {
+        let side = (1.0 - c * c).sqrt()
+        let k = (c - 0.74) / 0.26
+        let slope = 0.54 * k * k * (3.0 - 2.0 * k)
+        let level = mm_level(mm_charge() - 1.0, -c)
+        let apex = level - slope * 0.001f64.sqrt()
+        let r = -apex * side
+        let surface = pile_depth(level, c, slope, r, -r * side, -1.717, 0.0) - 1.717
+        assert (surface - apex * c).abs() < 0.0001
+    }
+}
+
+test "named tables isolate milestones and preserve the original legacy table" {
+    let v = View { age: 28, span: 85, revision: 7 }
+    let event = TableEdit { action: "milestone", name: "Graduation 2020-06-01", start: "2020-06-01", today: "2026-01-01", revision: 7 }
+    assert apply_edit(mut v, event)
+    assert !apply_edit(mut v, event)
+    assert apply_edit(mut v, TableEdit { action: "create", name: "友人", age: 41, span: 92, revision: 7 })
+    assert v.age == 41 && v.span == 92 && v.milestones.is_empty()
+    assert !apply_edit(mut v, TableEdit { action: "create", name: "友人", revision: 7 })
+    assert apply_edit(mut v, TableEdit { action: "select", name: "default", revision: 7 })
+    assert v.age == 28 && v.span == 85 && v.milestones.len() == 1
+    assert v.milestones[0].name == event.name
+}
+
+test "stale edits and impossible age changes preserve the full snapshot" {
+    let v = View { revision: 4 }
+    assert apply_edit(mut v, TableEdit { action: "milestone", name: "First", start: "2020-01-01", today: "2026-01-01", revision: 4 })
+    let before = snapshot(v)
+    assert !apply_edit(mut v, TableEdit { action: "settings", confirmed: true, age: 0, span: 75, revision: 4 })
+    assert !apply_edit(mut v, TableEdit { action: "activity", minutes: 60, name: "Walk", revision: 3 })
+    assert !apply_edit(mut v, TableEdit { action: "remove", name: "First" })
+    assert snapshot(v) == before
+}
+
+test "focus light leaves the dot center, state and activity untouched" {
+    let dots: Vec<f64> = [5.0, 8.0, 2.0, 1.0, 4.0, 0.0, 12.0, 8.0, 2.0, 0.0, 2.0, 0.0]
+    let frame: Vec<f64> = Vec.filled<f64>(10, 0.0)
+    let seen = false
+    for i in 0..120 {
+        assert board_animation(dots, 600.0, 400.0, 3.0, i.to_f64() / 30.0, 0, mut frame)
+        assert dots[0] == 5.0 && dots[1] == 8.0 && dots[2] == 2.0 && dots[3] == 1.0 && dots[4] == 4.0
+        assert frame[0] >= 9.0 && frame[0] <= 17.0 && frame[1] <= 1.0
+        if frame[1] == 1.0 {
+            seen = true
+            assert frame[2] == 5.0 && frame[3] == 8.0
+            assert frame[4] < 3.0 && frame[5] > 0.0 && frame[5] <= 0.25
+        }
+    }
+    assert seen
+    assert board_animation(dots, 600.0, 400.0, 3.0, 0.0, -1, mut frame)
+    assert frame[1] == 0.0
+}
+
+test "settings review distinguishes cosmetic edits from confirmed life changes" {
+    let v = View {}
+    let edit = TableEdit { action: "settings", age: 40, span: 91, revision: 0 }
+    assert review_settings(v, edit).result == "bothChanged"
+    assert !apply_edit(mut v, edit)
+    assert v.age == DEFAULT_AGE && v.span == DEFAULT_SPAN
+    assert apply_edit(mut v, TableEdit { action: "settings", age: 40, span: 91, revision: 0, confirmed: true })
+    assert review_settings(v, edit).result == "ok"
+    assert review_settings(v, TableEdit { action: "settings", age: 40, span: 90 }).result == "spanChanged"
+    assert review_settings(v, TableEdit { action: "settings", age: 41, span: 91 }).result == "ageChanged"
+}
+
+test "preview and saved brackets agree across leap day" {
+    let v = View {}
+    let event = TableEdit { action: "milestone", name: "Study", today: "2024-03-07", start: "2024-02-29", end: "2024-03-14", revision: 0 }
+    let review = review_milestone(v, event)
+    assert review.result == "ok" && v.milestones.is_empty()
+    assert apply_edit(mut v, event)
+    assert v.milestones[0].start_week == review.first && v.milestones[0].end_week == review.last
+    assert review_milestone(v, event).result == "duplicate"
+}

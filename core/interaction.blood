@@ -1,0 +1,120 @@
+namespace memento
+
+// Navigation deliberately has no profile or storage access. The host applies
+// only focus, scroll, and presentation commands returned by this reducer.
+@derive(std.Json)
+priv struct Interaction {
+    priv event: str
+    priv key: str = ""
+    priv index: i32 = -1
+    priv selected: i32
+    priv pointing: i32
+    priv total: i32
+    priv lived: i32
+    priv cols: i32
+    priv paused: bool
+    priv expanded: bool
+    priv visible: bool
+    priv hidden: bool
+    priv dialog: bool
+    priv reduced: bool
+}
+
+@derive(std.Json)
+priv struct Presentation {
+    priv selected: i32
+    priv pointing: i32
+    priv handled: bool = true
+    priv focus: str = ""
+    priv expanded: bool
+    priv paused: bool
+    priv animate: bool
+    priv motion_title: str
+    priv motion_path: str
+    priv expand_title: str
+    priv expand_path: str
+}
+
+priv fn navigation_key(key: str) -> i32 {
+    match key {
+        "ArrowLeft" => 0
+        "ArrowRight" => 1
+        "ArrowUp" => 2
+        "ArrowDown" => 3
+        "PageUp" => 4
+        "PageDown" => 5
+        "Home" => 6
+        "End" => 7
+        "Escape" => 8
+        _ => -1
+    }
+}
+
+priv fn presentation(state: Interaction) -> Presentation {
+    let paused = match state.event {
+        "motion" => !state.paused
+        "preference" => state.reduced
+        _ => state.paused
+    }
+    let expanded = match state.event {
+        "expand" => !state.expanded
+        "dismiss" => state.dialog && state.expanded
+        _ => state.expanded
+    }
+    Presentation {
+        selected: state.selected,
+        pointing: state.pointing,
+        expanded,
+        paused,
+        animate: !paused && state.visible && !state.hidden && !state.dialog,
+        motion_title: if paused { "Play dot fill" } else { "Pause dot fill" },
+        motion_path: if paused { "M6 4l9 6-9 6Z" } else { "M7 4v12m6-12v12" },
+        expand_title: if expanded { "Collapse table" } else { "Expand table" },
+        expand_path: if expanded { "M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5" }
+            else { "M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5" }
+    }
+}
+
+priv fn interact(state: Interaction) -> Presentation {
+    let result = presentation(state)
+    match state.event {
+        "move" => {
+            result.handled = state.index != state.pointing
+            result.pointing = state.index
+        }
+        "leave" => result.pointing = -1
+        "click" => {
+            if state.index < 0 || state.index >= state.total {
+                result.handled = false
+            } else {
+                result.selected = state.index
+                result.pointing = -1
+                result.focus = "canvas"
+            }
+        }
+        "key" => {
+            let command = navigation_key(state.key)
+            if command < 0 {
+                result.handled = false
+            } else {
+                result.pointing = -1
+                result.selected = navigate_week(state.selected, command, state.cols, state.total, state.lived)
+                result.focus = if command == 8 { "blur" } else { "scroll" }
+            }
+        }
+        "dismiss" => result.handled = state.expanded && !state.dialog
+        "motion" | "preference" | "schedule" | "expand" => {}
+        _ => result.handled = false
+    }
+    result
+}
+
+@export("mm_interact")
+pub fn browser_interaction(raw: [u8], mut dest: [u8]) -> u32 {
+    if raw.len() > 4096 { return 0 }
+    let text = std.text.from_utf8_slice(raw) ?? ""
+    let .Some(event) = (try std.json.decode<Interaction>(text)).ok() else { return 0 }
+    let encoded = std.json.encode(interact(event))
+    if encoded.len() <= dest.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}

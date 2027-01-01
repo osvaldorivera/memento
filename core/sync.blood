@@ -1,0 +1,132 @@
+namespace memento
+
+// One in-flight read and one write per document. A write supersedes a
+// pending read, even if storage ultimately rejects that write. Revisions
+// are opaque identities. Never compare them for ordering.
+@derive(std.Json, Copy)
+priv struct SyncState {
+    priv read: i32 = 0
+    priv write: i32 = 0
+    priv next: i32 = 1
+    priv pending: bool = false
+}
+
+@derive(std.Json)
+priv struct SyncEvent {
+    priv event: str
+    priv state: SyncState
+    priv revision: i64
+    priv opened: i64
+    priv hidden: bool
+    priv web: bool
+    priv dialog: str = ""
+    priv ticket: i32 = 0
+    priv expected: i64 = -1
+}
+
+@derive(std.Json)
+priv struct SyncCommand {
+    priv state: SyncState
+    priv operation: str = "ignore"
+    priv ticket: i32 = 0
+    priv expected: i64 = -1
+    priv message: str = ""
+    priv recovery: bool = false
+    priv refresh: bool = false
+    priv close: str = ""
+    priv focus: str = ""
+    priv errorForm: str = ""
+}
+
+priv fn request_read(request: SyncEvent) -> SyncCommand {
+    let state = request.state
+    if request.hidden { return SyncCommand { state } }
+    if state.read != 0 || state.write != 0 {
+        state.pending = true
+        return SyncCommand { state }
+    }
+    state.pending = false
+    state.read = state.next
+    state.next += 1
+    SyncCommand {
+        state,
+        operation: "read",
+        expected: request.revision,
+        ticket: state.read
+    }
+}
+
+priv fn request_write(request: SyncEvent) -> SyncCommand {
+    let state = request.state
+    if state.write != 0 { return SyncCommand { state } }
+    if state.read != 0 {
+        state.read = 0
+        state.pending = true
+    }
+    state.write = state.next
+    state.next += 1
+    SyncCommand {
+        state,
+        operation: "write",
+        expected: if request.dialog.is_empty() { request.revision } else { request.opened },
+        ticket: state.write
+    }
+}
+
+priv fn read_result(request: SyncEvent) -> SyncCommand {
+    let state = request.state
+    if request.ticket == 0 || request.ticket != state.read { return SyncCommand { state } }
+    state.read = 0
+    let plan = SyncCommand { state, refresh: state.pending }
+    if state.write != 0 || request.expected != request.revision { return plan }
+    if request.event == "loaded" {
+        plan.operation = "apply"
+        return plan
+    }
+    plan.operation = "error"
+    plan.recovery = request.web && request.revision == -1
+    plan.message = if request.web {
+        "Could not read the encrypted table. Reload to retry. No saved data has been replaced."
+    } else { "Disconnected. Reopen memento to reconnect your table." }
+    plan
+}
+
+priv fn write_result(request: SyncEvent) -> SyncCommand {
+    let state = request.state
+    if request.ticket == 0 || request.ticket != state.write { return SyncCommand { state } }
+    state.write = 0
+    let plan = SyncCommand { state, refresh: state.pending }
+    if request.event == "saved" {
+        plan.operation = "apply"
+        if request.dialog.is_empty() { plan.focus = "activity" }
+        else if request.opened == request.expected { plan.close = request.dialog.clone() }
+        return plan
+    }
+    plan.operation = "error"
+    plan.refresh = request.web || state.pending
+    plan.errorForm = request.dialog.clone()
+    plan.message = if request.web {
+        "Change not saved. Check storage space and reopen this view to review the latest table."
+    } else { "Change not saved. Reopen settings to review the latest table." }
+    plan
+}
+
+priv fn sync_event(request: SyncEvent) -> SyncCommand {
+    match request.event {
+        "read" => request_read(request)
+        "write" => request_write(request)
+        "saved" | "rejected" => write_result(request)
+        "loaded" | "failed" => read_result(request)
+        _ => SyncCommand { state: request.state }
+    }
+}
+
+@export("mm_sync_event")
+pub fn browser_sync(raw: [u8], mut dest: [u8]) -> u32 {
+    if raw.len() > 4096 { return 0 }
+    let text = std.text.from_utf8_slice(raw) ?? ""
+    let .Some(request) = (try std.json.decode<SyncEvent>(text)).ok() else { return 0 }
+    let encoded = std.json.encode(sync_event(request))
+    if dest.len() >= encoded.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}

@@ -1,0 +1,182 @@
+namespace memento
+
+@derive(std.Json)
+priv struct MenuDisplay {
+    priv name: str
+    priv id: str
+    priv width: i32
+    priv height: i32
+}
+
+@derive(std.Json)
+priv struct MenuContext {
+    priv enabled: bool
+    priv metrics: bool
+    priv reduced: bool
+    priv login: bool
+    priv size: f64
+    priv spacing: f64
+    priv placement: str
+    priv display: str
+    priv displays: Vec<MenuDisplay>
+    priv profiles: Vec<str>
+    priv current: str
+    priv theme: str
+    priv shape: str
+    priv revision: i64
+}
+
+// A group starts a submenu. Subsequent entries go into that group until
+// another group starts or the root resumes. User labels bypass translation.
+@derive(std.Json)
+priv struct MenuEntry {
+    priv title: str
+    priv action: str
+    priv group: str = ""
+    priv value: str = ""
+    priv number: f64 = 0.0
+    priv flag: bool = false
+    priv checked: bool = false
+    priv enabled: bool = true
+    priv literal: bool = false
+    priv shortcut: str = ""
+    priv revision: i64 = -1
+}
+
+priv fn group_entry(title: str) -> MenuEntry {
+    MenuEntry { title: title.clone(), action: "group" }
+}
+
+priv fn scale_entry(group: str, title: str, value: f64, current: f64) -> MenuEntry {
+    MenuEntry {
+        title: title.clone(),
+        group: group.clone(),
+        action: if group == "Dot size" { "dotScale" } else { "dotSpacing" },
+        number: value,
+        checked: (value - current).abs() < 0.01
+    }
+}
+
+priv fn scale_entries(mut rows: Vec<MenuEntry>, state: MenuContext) {
+    let size = "Dot size"
+    rows.push(group_entry(size))
+    rows.push(scale_entry(size, "Small", 0.65, state.size))
+    rows.push(scale_entry(size, "Compact", 0.82, state.size))
+    rows.push(scale_entry(size, "Default", 1.0, state.size))
+    rows.push(scale_entry(size, "Large", 1.20, state.size))
+    rows.push(scale_entry(size, "Extra large", 1.40, state.size))
+    let spacing = "Dot spacing"
+    rows.push(group_entry(spacing))
+    rows.push(scale_entry(spacing, "Close", 0.76, state.spacing))
+    rows.push(scale_entry(spacing, "Tight", 0.88, state.spacing))
+    rows.push(scale_entry(spacing, "Default", 1.0, state.spacing))
+    rows.push(scale_entry(spacing, "Open", 1.12, state.spacing))
+    rows.push(scale_entry(spacing, "Wide", 1.24, state.spacing))
+}
+
+priv fn table_option(state: MenuContext, group: str, title: str, value: str) -> MenuEntry {
+    let theme = group == "Theme"
+    MenuEntry {
+        group: group.clone(),
+        title: title.clone(),
+        value: value.clone(),
+        action: if theme { "theme" } else { "shape" },
+        revision: state.revision,
+        enabled: state.revision >= 0,
+        checked: if theme { state.theme == value } else { state.shape == value }
+    }
+}
+
+priv fn table_entries(mut rows: Vec<MenuEntry>, state: MenuContext) {
+    rows.push(group_entry("Theme"))
+    rows.push(table_option(state, "Theme", "Blood red · vivid", "blood-red"))
+    rows.push(table_option(state, "Theme", "Passive blue · quiet", "passive-blue"))
+    rows.push(group_entry("Week mark shape"))
+    rows.push(table_option(state, "Week mark shape", "Circle", "circle"))
+    rows.push(table_option(state, "Week mark shape", "Square", "square"))
+    rows.push(group_entry("Profile"))
+    for name in state.profiles {
+        rows.push(MenuEntry {
+            group: "Profile",
+            title: name.clone(),
+            literal: true,
+            action: "select",
+            value: name.clone(),
+            checked: name == state.current,
+            revision: state.revision
+        })
+    }
+    if state.profiles.is_empty() {
+        rows.push(MenuEntry { title: "default", group: "Profile", action: "", checked: true, enabled: false })
+    }
+    rows.push(MenuEntry { title: "", group: "Profile", action: "separator" })
+    rows.push(MenuEntry { title: "Create or manage profiles…", group: "Profile", action: "open" })
+}
+
+priv fn placement_entry(state: MenuContext, title: str, value: str) -> MenuEntry {
+    MenuEntry {
+        title: title.clone(),
+        action: "placement",
+        flag: false,
+        value: value.clone(),
+        checked: state.placement == value
+    }
+}
+
+priv fn display_entries(mut rows: Vec<MenuEntry>, state: MenuContext) {
+    rows.push(MenuEntry { title: "", action: "separator" })
+    rows.push(group_entry("Display"))
+    rows.push(MenuEntry {
+        title: "Follow primary display",
+        group: "Display",
+        action: "display",
+        checked: state.display.is_empty()
+    })
+    for screen in state.displays {
+        rows.push(MenuEntry {
+            group: "Display",
+            title: "${screen.name} · ${screen.width} × ${screen.height}",
+            action: "display",
+            value: screen.id.clone(),
+            literal: true,
+            checked: screen.id == state.display
+        })
+    }
+    rows.push(placement_entry(state, "Left third", "leftThird"))
+    rows.push(placement_entry(state, "Left half", "leftHalf"))
+    rows.push(placement_entry(state, "Full desktop", "full"))
+    rows.push(placement_entry(state, "Right half", "rightHalf"))
+    rows.push(placement_entry(state, "Right third", "rightThird"))
+}
+
+priv fn desktop_menu(state: MenuContext) -> Vec<MenuEntry> {
+    let rows: Vec<MenuEntry> = [
+        MenuEntry { title: "Open memento…", action: "open", shortcut: "," },
+        MenuEntry { title: "Open memento.observer", action: "browser" },
+        MenuEntry {
+            title: if state.enabled { "Reveal desktop icons" } else { "Show desktop overlay" },
+            action: "hideOverlay",
+            checked: false,
+            flag: state.enabled
+        },
+        MenuEntry { title: "Show metrics at top", action: "showMetrics", checked: state.metrics, flag: !state.metrics },
+        MenuEntry { title: "Play life so far · 10 seconds", action: "playLife", enabled: !state.reduced }
+    ]
+    scale_entries(mut rows, state)
+    table_entries(mut rows, state)
+    display_entries(mut rows, state)
+    rows.push(MenuEntry { title: "", action: "separator" })
+    rows.push(MenuEntry { title: "Open at login", action: "loginChanged", checked: state.login })
+    rows.push(MenuEntry { title: "Quit memento", action: "quit", shortcut: "q" })
+    rows
+}
+
+@export("mm_desktop_menu")
+pub fn native_menu(raw: [u8], mut dest: [u8]) -> u32 {
+    if raw.len() > 1048576 { return 0 }
+    let text = std.text.from_utf8_slice(raw) ?? ""
+    let .Some(state) = (try std.json.decode<MenuContext>(text)).ok() else { return 0 }
+    let encoded = std.json.encode(desktop_menu(state))
+    if encoded.len() <= dest.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}

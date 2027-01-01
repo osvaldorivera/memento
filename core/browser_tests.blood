@@ -1,0 +1,274 @@
+namespace memento
+
+test "browser confirmation is tied to the reviewed form and revision" {
+    let view = View { revision: 9 }
+    let form = FormValues { form: "lifeForm", intent: "submit", revision: 9, age: 30, span: 85 }
+    let .Some(answer) = browser_form(view, form) else { assert false; return }
+    assert answer.operation == "confirm" && answer.edit.revision == 9
+    assert !answer.edit.confirmed && view.age == 35
+    assert transfer_policy(1, 12, 12, false, 1048629.0) == 3
+    assert transfer_policy(0, 12, 12, false, 0.0) == 2
+}
+
+test "desktop menu options carry the active revision and respect reduced motion" {
+    let context = MenuContext { enabled: true, metrics: true, reduced: true, login: false,
+        size: 1.0, spacing: 0.88, placement: "leftHalf", display: "", displays: [],
+        profiles: ["Alex"], current: "Alex", theme: "blood-red", shape: "circle", revision: 13 }
+    let rows = desktop_menu(context)
+    let found = false
+    for entry in rows {
+        if entry.action == "playLife" { assert !entry.enabled }
+        if entry.action == "select" {
+            assert entry.checked && entry.literal && entry.revision == 13
+            found = true
+        }
+    }
+    assert found
+}
+
+test "studio input tracks capture and visibility for each viewer" {
+    let frame = Vec.filled<f64>(STUDIO_LEN, 0.0)
+    studio_init(mut frame, 0, true)
+    assert !viewer_default(frame, 0, false)
+    assert viewer_event(mut frame, 4, 1.0, 0.0, 0.0) == 2
+    assert !viewer_active(frame, false)
+    assert viewer_event(mut frame, 6, 1.0, 0.0, 0.0) == 2
+    assert viewer_active(frame, false) && !viewer_active(frame, true)
+    assert viewer_event(mut frame, 10, 7.0, 10.0, 10.0) == 2
+    assert viewer_event(mut frame, 11, 9.0, 90.0, 10.0) == 0
+    assert viewer_event(mut frame, 11, 7.0, 90.0, 10.0) == 1
+    assert viewer_event(mut frame, 13, 7.0, 0.0, 0.0) == 2
+    assert viewer_event(mut frame, 5, 32.0, 1.0, 0.0) == 3
+    assert frame[PAUSED] == 1.0
+}
+
+test "keyboard and pointer inspection are transient and dialogs suspend playback" {
+    let state = Interaction { event: "click", index: 100, selected: 52, pointing: 100, total: 4160,
+        lived: 52, cols: 52, paused: false, expanded: true, visible: true, hidden: false,
+        dialog: false, reduced: false }
+    let click = interact(state)
+    assert click.selected == 100 && click.pointing == -1 && click.focus == "canvas"
+    state.event = "key"
+    state.key = "Escape"
+    assert interact(state).selected == 52
+    state.event = "dismiss"
+    state.dialog = true
+    assert !interact(state).handled && !interact(state).animate
+}
+
+test "desktop restores only after checking foreground again" {
+    let plan = Vec.filled<f64>(3, 0.0)
+    assert desktop_transition(1, 0, 0, mut plan) == 1 && plan[0] == 0.0
+    assert desktop_transition(0, 0, 0, mut plan) == 2 && plan[2] == 0.32
+    assert desktop_transition(1, 1, 0, mut plan) == 0
+    assert desktop_transition(0, 1, 1, mut plan) == 1 && plan[0] == 1.0 && plan[1] == 0.0
+}
+
+test "list actions use saved activity budgets and stable names" {
+    let items: Vec<Allocation> = [Allocation { name: "Reading", minutes: 30, first: 8, end: 14 }]
+    let saved = activity_draft(items, "Reading", 90)
+    assert saved.original == "Reading" && saved.minutes == 30 && saved.cancel
+    assert activity_draft(items, "", 0).minutes == 0
+    assert activity_draft([], "", 0).minutes == 480
+    let list = activity_list(items, false)
+    assert list.toggle == "on" && list.rows[0].numbers[1] == 6
+    assert list.rows[0].buttons[1].action == "untask"
+    assert activity_list(items, true).toggle == "off"
+    assert activity_list([], true).toggle == ""
+}
+
+test "profile picker and milestone labels are read-only projections" {
+    let rows: Vec<ProfileRow> = [ProfileRow { name: "Ana", age: 27, span: 80, marks: 1, current: true }]
+    let picker = profile_list(rows, " ANA ")
+    assert picker.rows[0].buttons[0].disabled
+    assert profile_list(rows, "other").rows.is_empty()
+    let list = milestone_list([Milestone { name: "Home", start_date: "", end_date: "", start_week: 0, end_week: 52 }])
+    assert list.rows[0].numbers[0] == 1 && list.rows[0].numbers[1] == 53
+}
+
+test "stored record and backup lengths include the authentication tag" {
+    assert record_valid(1.0, 23.0, true, 256, 12, 1048592.0)
+    assert !record_valid(1.0, 0.0, true, 256, 12, 500.0)
+    assert !record_valid(1.0, 23.0, false, 256, 12, 500.0)
+    assert !record_valid(1.0, 23.0, true, 256, 11, 500.0)
+    assert !envelope_valid(52.0, true)
+    assert envelope_valid(53.0, true)
+    assert !envelope_valid(53.0, false)
+    assert envelope_valid(1048628.0, true)
+    assert !envelope_valid(1048629.0, true)
+    assert write_revision(4.0, 4.0, 0.0, false) == 5.0
+    assert write_revision(4.0, 3.0, 9.0, true) == -1.0
+    assert write_revision(4.0, 4.0, 3.0, true) == -1.0
+    assert write_revision(4.0, 4.0, 8.0, true) == 9.0
+}
+
+test "browser export chooses valid format and preserves cancellation" {
+    assert export_plan("begin", "png", false, 0.0).operation == "image"
+    assert export_plan("begin", "csv", false, 0.0).mime == "text/csv"
+    assert export_plan("begin", "exe", false, 0.0).operation == "ignore"
+    assert export_plan("ready", "png", true, 12582912.0).operation == "picker"
+    assert export_plan("ready", "png", true, 12582913.0).operation == "failed"
+    assert export_plan("ready", "png", false, 12582913.0).operation == "download"
+    assert export_plan("ready", "csv", false, 0.0).operation == "failed"
+    assert export_plan("cancel", "png", true, 0.0).operation == "stay"
+    assert export_plan("saved", "png", true, 0.0).operation == "close"
+}
+
+test "settings and profile controls mirror the model limits" {
+    let years = year_fields(true)
+    assert years.contains("max=\"129\"") && years.contains("value=\"35\"")
+    assert years.contains("max=\"130\"") && years.contains("value=\"80\"")
+    assert !year_fields(false).contains("value=")
+    assert settings_controls().contains("id=\"confirmEstimate\"")
+    assert milestone_controls().contains("type=\"date\" required")
+    assert activity_controls().contains("max=\"1440\"")
+}
+
+test "3D opt-in survives only a successful first frame" {
+    let frame = Vec.filled<f64>(STUDIO_LEN, 0.0)
+    studio_init(mut frame, 1, true)
+    studio_enable(mut frame, true, 0.0, true)
+    studio_enable(mut frame, false, 1.0, false)
+    assert !studio_painted(mut frame)
+    let ui = studio_controls(frame)
+    assert !ui.enabled && ui.reason == studio_failure(1)
+    studio_enable(mut frame, true, 0.0, true)
+    assert studio_painted(mut frame)
+    assert !studio_painted(mut frame)
+    assert viewer_event(mut frame, 14, -1.0, 0.0, 0.0) == 2
+    assert studio_controls(frame).lighting == "Blue studio"
+    assert viewer_event(mut frame, 5, 37.0, 0.0, 0.0) == 0
+    assert viewer_event(mut frame, 5, 1037.0, 0.0, 0.0) == 1
+}
+
+test "a late backup completion cannot revive an edited or closed review" {
+    let event = TransferEvent {
+        event: "import", stage: "idle", serial: 0, ticket: 0, revision: 12, expected: 12,
+        trimmed: 20, length: 20, size: 1234.0
+    }
+    let start = transfer_event(event)
+    assert start.busy && start.serial == 1
+    event.stage = "import"
+    event.event = "complete"
+    event.serial = 1
+    event.ticket = 1
+    let review = transfer_event(event)
+    assert review.stage == "replace" && review.clear && review.focus == "confirmData"
+    event.serial = 2
+    assert transfer_event(event).operation == "ignore"
+    event.event = "confirm"
+    event.stage = "replace"
+    event.ticket = 2
+    assert transfer_event(event).operation == "replace"
+    event.revision = 13
+    assert transfer_event(event).operation == "refresh"
+    event.stage = "saving"
+    assert transfer_event(event).operation == "ignore"
+    event.stage = "idle"
+    event.event = "forget"
+    assert transfer_event(event).stage == "erase"
+    event.stage = "erase"
+    event.event = "back"
+    assert transfer_event(event).stage == "idle"
+}
+
+test "read and save completions cannot supersede an active write" {
+    let request = SyncEvent {
+        state: SyncState {}, event: "read", revision: 8, opened: 7, web: true, hidden: false
+    }
+    let read = sync_event(request)
+    assert read.operation == "read" && read.ticket == 1
+    request.event = "write"
+    request.state = read.state
+    request.dialog = "settings"
+    let write = sync_event(request)
+    assert write.expected == 7 && write.ticket == 2
+    request.state = write.state
+    request.event = "loaded"
+    request.ticket = read.ticket
+    assert sync_event(request).operation == "ignore"
+    request.event = "rejected"
+    request.ticket = write.ticket
+    let rejected = sync_event(request)
+    assert rejected.refresh && rejected.errorForm == "settings"
+    assert rejected.state.write == 0
+    request.event = "saved"
+    request.opened = 8
+    request.expected = 7
+    assert sync_event(request).close.is_empty()
+}
+
+test "estimate confirmation refuses a silently changed field or stale revision" {
+    let reviewed = TableEdit { action: "settings", age: 34, span: 80, revision: 5 }
+    let event = SettingsEvent {
+        event: "confirm", revision: 5, reviewed: reviewed.clone(), fields: reviewed.clone(),
+        current: TableEdit { action: "settings", revision: 5 }
+    }
+    let result = settings_event(event)
+    assert result.operation == "commit" && result.values.confirmed
+    event.fields.age = 33
+    assert settings_event(event).operation == "invalid"
+    event.fields.age = 34
+    event.revision = 6
+    assert settings_event(event).operation == "invalid"
+    event.event = "input"
+    assert settings_event(event).operation == "discard"
+}
+
+test "guided dialogs never take focus and header controls respect motion" {
+    let .Some(sample) = dialog_plan("tasks", true) else { assert false; return }
+    assert !sample.modal && sample.focus.is_empty()
+    let .Some(live) = dialog_plan("tasks", false) else { assert false; return }
+    assert live.modal && live.focus == "task"
+    let state = MarkState { playing: true, hidden: true, reduced: true }
+    assert !header_mark(state, 0).playing
+    assert !header_mark(state, 2).running
+    state.hidden = false
+    assert header_mark(state, 2).running
+}
+
+test "late prompt settlement does not consume a new install offer" {
+    let offer = installation_offer(InstallState {})
+    let first = installation_request(offer.state)
+    assert first.prompt && !installation_request(first.state).prompt
+    let next = installation_offer(first.state)
+    let stale = installation_complete(InstallEvent {
+        event: "failed", ticket: first.state.generation, state: next.state
+    })
+    assert !stale.release && stale.show && stale.status.is_empty()
+    let installed = installation_state(InstallEvent { event: "installed", state: next.state })
+    assert installed.release && !installed.show && !installation_offer(installed.state).capture
+}
+
+test "native settings route only known messages and constrain window size" {
+    let window = app_window(320.0, 400.0, "en")
+    assert window.minimumWidth <= window.width && window.width <= 320.0
+    assert window.minimumHeight <= window.height && window.height <= 400.0
+    let input = AppMessage { channel: "unknown", text: "png", object: true, saving: false }
+    assert app_message(input).operation == "reject"
+    input.channel = "save"
+    assert app_message(input).name == "memento.png"
+    input.saving = true
+    assert app_message(input).operation == "reject"
+    input.channel = "language"
+    input.text = "es"
+    assert app_message(input).operation == "decline"
+    input.object = false
+    assert app_message(input).operation == "language"
+    assert external_link(b"https://sossie.ai/")
+    assert !external_link(b"https://sossie.ai/other")
+}
+
+test "every dialog toolbar action identifies its destination" {
+    for item in board_tools() {
+        assert !item.accessible.is_empty() || !item.label.is_empty()
+        if !item.dialog.is_empty() {
+            let .Some(plan) = dialog_plan(item.dialog, false) else { assert false; return }
+            assert plan.modal
+        }
+    }
+    for item in navigation_tools() {
+        let .Some(plan) = dialog_plan(item.dialog, false) else { assert false; return }
+        assert tool_button(item).contains(plan.id)
+    }
+}

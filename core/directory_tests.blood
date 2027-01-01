@@ -1,0 +1,36 @@
+namespace memento
+
+test "profile summaries preserve legacy active data and support Unicode searches" {
+    let v = View { profile_name: "Álex", age: 60, span: 88 }
+    let legacy = profile_rows(snapshot(v))
+    assert legacy.len() == 1 && legacy[0].current && legacy[0].age == 60
+    assert choose_profile(mut v, "家族", "create", 35, 95)
+    let rows = profile_rows(snapshot(v))
+    assert rows.len() == 2 && !rows[0].current && rows[1].current
+    assert matching_rows(rows, "  áL ")[0].name == "Álex"
+    assert matching_rows(rows, "族")[0].name == "家族"
+    assert matching_rows(rows, "missing").is_empty()
+    assert matching_rows(rows, "").len() == 2
+}
+
+test "creation review checks nonactive names without rebasing any existing milestones" {
+    let v = View { profile_name: "A" }
+    assert choose_profile(mut v, "B", "create", 45, 84)
+    let before = snapshot(v)
+    assert review_creation(v, TableEdit { action: "create", name: "A" }).result == "duplicate"
+    assert review_creation(v, TableEdit { action: "create", name: "B" }).result == "duplicate"
+    assert review_creation(v, TableEdit { action: "create", name: "C", age: 84, span: 84 }).result == "order"
+    assert review_creation(v, TableEdit { action: "create", name: "C", age: 0, span: 90 }).result == "ok"
+    assert snapshot(v) == before
+}
+
+test "activity preview and persistence agree at daily limits" {
+    let v = View {}
+    for minutes in [0i32, 1, 1440, 1441] {
+        let edit = TableEdit { action: "activity", name: "Reading", minutes, revision: 0 }
+        let allowed = review_activity(edit).result == "ok"
+        assert allowed == (minutes == 1 || minutes == 1440)
+        assert apply_edit(mut v, edit) == allowed
+    }
+    assert review_activity(TableEdit { action: "activity", name: "=1", minutes: 1 }).result == "name"
+}

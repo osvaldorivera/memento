@@ -1,0 +1,32 @@
+name: memento checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      TMPDIR: ${{ github.workspace }}/.build/scratch
+      MEMENTO_DIR: ${{ github.workspace }}/.build/ci-profile
+      CHROME: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+    steps:
+      - uses: actions/checkout@v7.0.1
+        env:
+          GIT_DEFAULT_HASH: sha256
+      - run: mkdir -p .build/scratch
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - name: Install Blood 0.0.29 and WebAssembly linker
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.29/tools/install/install.sh -o .build/install-blood
+          sh .build/install-blood --version 0.0.29 --root "$PWD/.build/blood"
+          echo "$PWD/.build/blood/bin" >> "$GITHUB_PATH"
+          brew list lld >/dev/null 2>&1 || brew install lld
+          echo "BLOOD_WASM_LD=$(brew --prefix lld)/bin/wasm-ld" >> "$GITHUB_ENV"
+      - run: npm ci --no-audit
+      - run: npm run check
+      - run: npm run build
+      - run: npm test
+      - run: npm run test:web

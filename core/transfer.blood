@@ -1,0 +1,162 @@
+namespace memento
+
+// The serial belongs to one open dialog. Editing, closing or starting a new
+// operation invalidates outstanding reads, even when the revision is equal.
+@derive(std.Json)
+priv struct TransferEvent {
+    priv event: str
+    priv stage: str
+    priv serial: i32
+    priv ticket: i32
+    priv revision: i64
+    priv expected: i64
+    priv trimmed: i32 = 0
+    priv length: i32 = 0
+    priv same: bool = false
+    priv size: f64 = -1.0
+}
+
+@derive(std.Json)
+priv struct TransferPlan {
+    priv stage: str
+    priv serial: i32
+    priv expected: i64
+    priv operation: str
+    priv busy: bool = false
+    priv clear: bool = false
+    priv question: str = ""
+    priv confirm: str = ""
+    priv issue: str = ""
+    priv message: str = ""
+    priv focus: str = ""
+}
+
+priv fn transfer_idle(event: TransferEvent) -> TransferPlan {
+    TransferPlan {
+        stage: "idle",
+        serial: event.serial + 1,
+        expected: event.revision,
+        operation: "reset",
+        clear: true
+    }
+}
+
+priv fn transfer_ignore(event: TransferEvent) -> TransferPlan {
+    TransferPlan {
+        stage: event.stage.clone(),
+        serial: event.serial,
+        expected: event.expected,
+        operation: "ignore"
+    }
+}
+
+priv fn transfer_review(event: TransferEvent, restore: bool) -> TransferPlan {
+    let plan = transfer_idle(event)
+    plan.operation = "review"
+    plan.focus = "confirmData"
+    if restore {
+        plan.stage = "replace"
+        plan.expected = event.expected
+        plan.question = "Replace all tables with {0} profiles? Active profile: {1}, age {2}, estimate {3} years."
+        plan.confirm = "Replace tables"
+    } else {
+        plan.stage = "erase"
+        plan.question = "Permanently erase all profiles on this device? Downloaded backups remain."
+        plan.confirm = "Erase tables"
+    }
+    plan
+}
+
+priv fn transfer_start(event: TransferEvent) -> TransferPlan {
+    let plan = transfer_idle(event)
+    plan.clear = false
+    let mode: i32 = if event.event == "import" { 1 } else { 0 }
+    plan.issue = match transfer_issue(mode, event.trimmed, event.length, event.same, event.size) {
+        1 => "passMin"
+        2 => "passMatch"
+        3 => "backupMax"
+        _ => ""
+    }
+    if plan.issue.is_empty() {
+        plan.operation = event.event.clone()
+        plan.stage = event.event.clone()
+        plan.busy = true
+    }
+    plan
+}
+
+priv fn transfer_conflict(event: TransferEvent) -> TransferPlan {
+    let plan = transfer_idle(event)
+    plan.operation = "refresh"
+    plan.message = "Tables could not be changed. Reopen My data and review the latest version."
+    plan
+}
+
+priv fn transfer_complete(event: TransferEvent) -> TransferPlan {
+    if event.stage != "import" && event.stage != "export" { return transfer_ignore(event) }
+    if event.revision != event.expected { return transfer_conflict(event) }
+    if event.stage == "import" { return transfer_review(event, true) }
+    let plan = transfer_idle(event)
+    plan.operation = "download"
+    plan
+}
+
+priv fn transfer_error(event: TransferEvent) -> TransferPlan {
+    if event.stage == "saving" { return transfer_conflict(event) }
+    let plan = transfer_idle(event)
+    plan.clear = false
+    plan.message = match event.stage {
+        "import" => "Cannot open this backup. Check the file and passphrase."
+        "export" => "Backup failed. Reopen My data and try again."
+        _ => { return transfer_ignore(event) }
+    }
+    plan
+}
+
+priv fn transfer_confirm(event: TransferEvent) -> TransferPlan {
+    if event.stage != "replace" && event.stage != "erase" { return transfer_ignore(event) }
+    if event.expected != event.revision { return transfer_conflict(event) }
+    TransferPlan {
+        stage: "saving",
+        serial: event.serial + 1,
+        expected: event.expected,
+        operation: event.stage.clone(),
+        busy: true
+    }
+}
+
+priv fn transfer_event(event: TransferEvent) -> TransferPlan {
+    if event.ticket != event.serial { return transfer_ignore(event) }
+    if event.stage == "saving" && event.event != "reset" && event.event != "failed" {
+        return transfer_ignore(event)
+    }
+    match event.event {
+        "reset" => transfer_idle(event)
+        "edit" => {
+            let plan = transfer_idle(event)
+            plan.clear = false
+            plan
+        }
+        "back" => {
+            let plan = transfer_idle(event)
+            plan.focus = "secret"
+            plan
+        }
+        "forget" => transfer_review(event, false)
+        "import" | "export" => transfer_start(event)
+        "complete" => transfer_complete(event)
+        "failed" => transfer_error(event)
+        "confirm" => transfer_confirm(event)
+        _ => transfer_ignore(event)
+    }
+}
+
+@export("mm_transfer_event")
+pub fn web_transfer(raw: [u8], mut dest: [u8]) -> u32 {
+    if raw.len() > 4096 { return 0 }
+    let text = std.text.from_utf8_slice(raw) ?? ""
+    let .Some(input) = (try std.json.decode<TransferEvent>(text)).ok() else { return 0 }
+    let encoded = std.json.encode(transfer_event(input))
+    if dest.len() >= encoded.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}

@@ -1,0 +1,41 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+worktree="$root/.build/blood-worktree"
+cache="$root/.build/memento-blood-cache"
+mkdir -p "$worktree" "$cache"
+if [ -x "$root/.build/memento-tools/wasm-ld" ]; then
+  BLOOD_WASM_LD="$root/.build/memento-tools/wasm-ld"
+  export BLOOD_WASM_LD
+fi
+if [ ! -d "$worktree/.git" ]; then
+  git -C "$worktree" init --quiet
+fi
+rsync -a --delete \
+  --exclude='.seed/' --exclude='node_modules/' --exclude='.git/' --exclude='.build/' --exclude='downloads/' \
+  --exclude='memento' --exclude='blood.js' --exclude='.DS_Store' \
+  "$root/" "$worktree/"
+(
+  cd "$worktree"
+  MEMENTO_BUILD_IN_WORKTREE=1 MEMENTO_BLOOD_CACHE_DIR="$cache" \
+    node build.mjs "$@"
+)
+if [ "${1:-}" = check ]; then exit 0; fi
+mkdir -p "$root/downloads"
+rsync -a --delete "$worktree/downloads/web/" "$root/downloads/web/"
+cp "$worktree/downloads/memento-hourglass.html" "$root/downloads/memento-hourglass.html"
+if [ "$(uname -s)" != Darwin ]; then
+  mkdir -p "$root/downloads"
+  cp "$worktree/blood.js" "$root/blood.js"
+  cp "$worktree/downloads/memento.html" "$root/downloads/memento.html"
+  ln -sfn .build/blood-worktree/memento "$root/memento"
+  exit 0
+fi
+mkdir -p "$root/downloads"
+for file in blood.js downloads/memento.html \
+  downloads/memento-terminal.zip downloads/memento-macos.zip; do
+  cp "$worktree/$file" "$root/$file.new"
+  mv -f "$root/$file.new" "$root/$file"
+done
+ln -sfn .build/blood-worktree/memento "$root/memento"
+rsync -a --delete "$worktree/downloads/memento.app/" "$root/downloads/memento.app/"

@@ -1,0 +1,178 @@
+namespace memento
+
+/// Structured edits keep names and dates separate, including names ending in a date.
+@derive(std.Json)
+priv struct TableEdit {
+    priv action: str
+    priv original: str = ""
+    priv confirmed: bool = false
+    priv name: str = ""
+    priv age: i32 = DEFAULT_AGE
+    priv span: i32 = DEFAULT_SPAN
+    priv minutes: i32 = 0
+    priv theme: str = "blood-red"
+    priv shape: str = "circle"
+    priv start: str = ""
+    priv end: str = ""
+    priv today: str = ""
+    priv revision: i64 = -1
+}
+
+priv fn choose_profile(mut v: View, name: str, action: str, age: i32, span: i32) -> bool {
+    if !safe_label(name) || name.len() > 48 { return false }
+    let current = with_active_saved(snapshot(v))
+    for saved in current.profiles {
+        if saved.name == name {
+            if action == "create" { return false }
+            v.profiles = current.profiles.clone()
+            v.profile_name = saved.name.clone()
+            v.age = saved.age
+            v.span = saved.span
+            v.activities = saved.activities.clone()
+            v.minutes = saved.minutes
+            v.label = saved.task.clone()
+            v.theme = saved.theme.clone()
+            v.shape = saved.shape.clone()
+            v.milestones = saved.milestones.clone()
+            return true
+        }
+    }
+    if action == "select" || validate(age, span) != 0 { return false }
+    let fresh = View { profile_name: name.clone(), age, span }
+    v.profiles = current.profiles.clone()
+    v.profiles.push(active_saved(snapshot(fresh)))
+    v.profile_name = name.clone()
+    v.age = age
+    v.span = span
+    v.activities = []
+    v.minutes = fresh.minutes
+    v.label = fresh.label.clone()
+    v.theme = fresh.theme.clone()
+    v.shape = fresh.shape.clone()
+    v.milestones = []
+    true
+}
+
+priv fn insert_mark(mut v: View, mark: Milestone) -> bool {
+    if v.milestones.len() >= 32 { return false }
+    for existing in v.milestones {
+        if existing.name == mark.name { return false }
+    }
+    v.milestones.push(mark.clone())
+    true
+}
+
+priv fn remove_mark(mut v: View, name: str) -> bool {
+    let kept: Vec<Milestone> = []
+    for mark in v.milestones {
+        if mark.name != name { kept.push(mark.clone()) }
+    }
+    if kept.len() == v.milestones.len() { return false }
+    v.milestones = move kept
+    true
+}
+
+priv fn apply_edit(mut v: View, edit: TableEdit) -> bool {
+    if edit.revision != v.revision { return false }
+    match edit.action {
+        "select" | "create" => choose_profile(mut v, edit.name, edit.action, edit.age, edit.span)
+        "remove" => remove_mark(mut v, edit.name)
+        "milestone" => {
+            let .Some(today) = (try std.time.parse_date(edit.today)).ok() else { return false }
+            let .Some(mark) = make_milestone(edit.name, edit.start, edit.end, today, v.age, v.span) else { return false }
+            insert_mark(mut v, mark)
+        }
+        "settings" => {
+            if (v.age != edit.age || v.span != edit.span) && !edit.confirmed { return false }
+            if !valid_theme(edit.theme) || !valid_shape(edit.shape) || validate(edit.age, edit.span) != 0 { return false }
+            if !rebase_age(mut v, edit.age) { return false }
+            v.span = edit.span
+            v.theme = edit.theme.clone()
+            v.shape = edit.shape.clone()
+            true
+        }
+        "theme" => {
+            if !valid_theme(edit.name) { return false }
+            v.theme = edit.name.clone()
+            true
+        }
+        "shape" => {
+            if !valid_shape(edit.name) { return false }
+            v.shape = edit.name.clone()
+            true
+        }
+        "activity" | "add" | "untask" | "off" | "on" => update_task(mut v, edit)
+        _ => false
+    }
+}
+
+@export("mm_edit")
+pub fn web_edit(raw: [u8], command: [u8], mut dest: [u8]) -> u32 {
+    if raw.len() > 1048576 || command.len() > 4096 { return 0 }
+    let .Some(profile) = parse_profile(std.text.from_utf8_slice(raw) ?? "") else { return 0 }
+    let .Some(edit) = (try std.json.decode<TableEdit>(std.text.from_utf8_slice(command) ?? "")).ok() else { return 0 }
+    let view = View {}
+    apply_profile(mut view, profile)
+    if edit.action == "create" && review_creation(view, edit).result != "ok" { return 0 }
+    if edit.action == "milestone" && !form_name(edit.name) { return 0 }
+    if !apply_edit(mut view, edit) { return 0 }
+    let encoded = std.json.encode(with_active_saved(snapshot(view)))
+    if encoded.len() > 1048576 { return 0 }
+    if dest.len() >= encoded.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}
+
+// The host localizes these outcomes and manages focus. Preview works on an
+// isolated active table and never opens storage or changes the saved revision.
+@derive(std.Json)
+priv struct Review {
+    priv result: str
+    priv first: i32 = -1
+    priv last: i32 = -1
+}
+
+priv fn review_settings(v: View, edit: TableEdit) -> Review {
+    match validate(edit.age, edit.span) {
+        1 => { return Review { result: "age" } }
+        2 => { return Review { result: "span" } }
+        3 => { return Review { result: "order" } }
+        _ => {}
+    }
+    if edit.age != v.age {
+        for mark in v.milestones {
+            if rebase_week(mark.start_week, v.age, edit.age) < 0 || rebase_week(mark.end_week, v.age, edit.age) < 0 {
+                return Review { result: "rebase" }
+            }
+        }
+        if edit.span != v.span { return Review { result: "bothChanged" } }
+        return Review { result: "ageChanged" }
+    }
+    if edit.span != v.span { return Review { result: "spanChanged" } }
+    Review { result: "ok" }
+}
+
+priv fn review_milestone(v: View, edit: TableEdit) -> Review {
+    let preview = edit.action == "preview"
+    if !preview && !form_name(edit.name) { return Review { result: "name" } }
+    if edit.start.is_empty() { return Review { result: "missing" } }
+    if !edit.end.is_empty() && edit.end < edit.start { return Review { result: "order" } }
+    if !preview {
+        for existing in v.milestones {
+            if existing.name == edit.name { return Review { result: "duplicate" } }
+        }
+        if v.milestones.len() >= 32 { return Review { result: "limit" } }
+    }
+    let .Some(today) = (try std.time.parse_date(edit.today)).ok() else { return Review { result: "outside" } }
+    let name = if preview { "Preview" } else { edit.name.clone() }
+    let .Some(mark) = make_milestone(name, edit.start, edit.end, today, v.age, v.span) else {
+        return Review { result: "outside" }
+    }
+    Review { result: "ok", first: mark.start_week, last: mark.end_week }
+}
+
+@export("mm_sample")
+pub fn web_sample(mut dest: [u8]) -> u32 {
+    let encoded = std.json.encode(snapshot(View {}))
+    if dest.len() >= encoded.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}

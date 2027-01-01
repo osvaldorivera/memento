@@ -1,0 +1,95 @@
+namespace memento
+
+// The caller sends only the active model. Profile names and milestone dates
+// never become CSV fields. Command-line and web exports use identical labels.
+priv fn activity_csv(age: i32, span: i32, minutes: i32, task: str, items: Vec<Activity> = []) -> str {
+    csv(age, span, minutes, if minutes == 0 { "None" } else { task.clone() }, items)
+}
+
+@export("mm_table_csv")
+pub fn web_table_csv(raw: [u8], mut dest: [u8]) -> u32 {
+    if raw.len() > 1048576 { return 0 }
+    let .Some(p) = parse_profile(std.text.from_utf8_slice(raw) ?? "") else { return 0 }
+    let text = activity_csv(p.age, p.span, p.minutes, p.task, p.activities)
+    if dest.len() >= text.len() { let _ = std.slice.copy_bytes(mut dest, text) }
+    text.len().to_u32()
+}
+
+// Validate the envelope before handing bytes to the native save panel.
+// This is a format check only. The host never renders the submitted PNG.
+priv fn export_matches(ext: str, data: [u8]) -> bool {
+    if ext == "png" {
+        return data.len() >= 45 && std.bytes.starts_with(data, b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
+            && std.bytes.ends_with(data, b"\x00\x00\x00\x00IEND\xae\x42\x60\x82")
+    }
+    if ext != "csv" { return false }
+    let text = std.text.from_utf8_slice(data) ?? ""
+    text.starts_with(CSV_HEADER) && text.len() > CSV_HEADER.len() && text.ends_with("\n")
+}
+
+@target(os: "macos")
+@export("mm_native_export")
+pub fn native_export(kind: [u8], raw: [u8], mut dest: [u8]) -> u32 {
+    if raw.len() == 0 || raw.len() > 16777216 || kind.len() != 3 { return 0 }
+    let ext = std.text.from_utf8_slice(kind) ?? ""
+    let size = std.enc.base64_decode_into(raw, .Standard, mut dest) ?? 0u64
+    if !export_matches(ext, dest[0..size]) { return 0 }
+    size.to_u32()
+}
+
+// Export selection is separate from the native file picker. The latter
+// validates the actual payload again before offering a destination.
+@derive(std.Json)
+priv struct ExportPlan {
+    priv operation: str
+    priv extension: str
+    priv filename: str
+    priv mime: str
+    priv message: str = ""
+    priv busy: bool = false
+}
+
+priv fn export_plan(event: str, kind: str, native: bool, bytes: f64) -> ExportPlan {
+    let plan = ExportPlan {
+        operation: "ignore",
+        extension: "",
+        filename: "",
+        mime: ""
+    }
+    if kind != "csv" && kind != "png" { return plan }
+    plan.extension = kind.clone()
+    plan.filename = "memento.$kind"
+    plan.mime = if kind == "csv" { "text/csv" } else { "image/png" }
+    match event {
+        "begin" => {
+            plan.operation = if kind == "csv" { "table" } else { "image" }
+            plan.busy = true
+        }
+        "ready" => {
+            if bytes > 0.0 && (!native || bytes <= 12582912.0) {
+                plan.operation = if native { "picker" } else { "download" }
+                plan.busy = true
+            } else {
+                plan.operation = "failed"
+            }
+        }
+        "saved" => plan.operation = "close"
+        "cancel" => plan.operation = "stay"
+        "failed" => plan.operation = "failed"
+        _ => {}
+    }
+    if plan.operation == "failed" {
+        plan.message = "Could not save the file. Try another folder or format."
+    }
+    plan
+}
+
+@export("mm_export_plan")
+pub fn browser_export(event: [u8], kind: [u8], native: bool, bytes: f64, mut dest: [u8]) -> u32 {
+    if event.len() > 32 || kind.len() > 8 { return 0 }
+    let .Some(action) = (try std.json.decode<str>(std.text.from_utf8_slice(event) ?? "")).ok() else { return 0 }
+    let .Some(ext) = (try std.json.decode<str>(std.text.from_utf8_slice(kind) ?? "")).ok() else { return 0 }
+    let encoded = std.json.encode(export_plan(action, ext, native, bytes))
+    if encoded.len() <= dest.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}

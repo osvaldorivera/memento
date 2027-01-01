@@ -1,0 +1,47 @@
+    <section id="webBar" aria-label="Web app">
+      <div class="localState"><i aria-hidden="true"></i><span id="tableState" role="status">Opening your table…</span></div>
+      <button id="customize" hidden>Set my age &amp; estimate</button>
+      <div class="webActions">
+        <button id="install" aria-haspopup="dialog">Add to Dock</button>
+        <button id="data" aria-haspopup="dialog" data-i18n="dataTitle">My data</button>
+      </div>
+    </section>
+    <dialog id="installDialog" aria-labelledby="installTitle">
+      <button class="close" aria-label="Close installation guide">×</button>
+      <h2 id="installTitle" data-i18n="installTitle">Keep memento close</h2>
+      <p id="offline" role="status" data-i18n="installBody">Open this page online once to prepare it for offline use.</p>
+      <button id="installNative" class="primary" hidden>Install memento</button>
+      <h3 data-i18n="installMac">Mac · Safari</h3>
+      <p>On macOS Sonoma or later, open this page in Safari. Choose <strong>File → Add to Dock</strong>, then Add.</p>
+      <h3 data-i18n="installIOS">iPhone or iPad · Safari</h3>
+      <p>Tap Share → Add to Home Screen. Enable Open as Web App if offered, then tap Add.</p>
+      <h3 data-i18n="installChrome">Chrome or Edge</h3>
+      <p>Choose Install from the address bar or browser menu when available.</p>
+      <p class="aside" data-i18n="installAside">Safari and its Dock app have separate storage. Set up your table inside the installed app, or transfer it with an encrypted backup.</p>
+      <button id="toData" class="outlined">Back up or restore</button>
+    </dialog>
+    <dialog id="dataDialog" aria-labelledby="dataTitle">
+      <button class="close" aria-label="Close data settings">×</button>
+      <h2 id="dataTitle" data-i18n="dataTitle">My data</h2>
+      <p id="storageInfo"></p>
+      <p data-i18n="dataStorage">The desktop and terminal use a separate file. Browser data can be cleared or evicted. Keep a backup to move your profiles or recover them.</p>
+      <div id="transfer">
+        <h3>Encrypted backup</h3>
+        <p>Use a long, unique passphrase. You’ll need it to restore all profiles, milestones and settings. We can’t recover it.</p>
+        <label for="secret">Backup passphrase · 12 characters minimum</label>
+        <input type="password" id="secret" autocomplete="new-password" minlength="12" maxlength="1024" spellcheck="false">
+        <label for="repeatSecret" data-i18n="repeatPass">Repeat for a new backup</label>
+        <input type="password" id="repeatSecret" autocomplete="new-password" maxlength="1024">
+        <button id="saveBackup" class="primary">Download encrypted backup</button>
+        <h3 data-i18n="restoreBackup">Restore a backup</h3>
+        <label for="file">Enter the original passphrase above and choose a .memento file</label>
+        <input type="file" id="file" accept=".memento,application/octet-stream">
+        <button id="readBackup" class="outlined" data-i18n="readBackup">Review backup</button>
+      </div>
+      <button id="forget">Erase all tables here</button>
+      <div id="dataReview" class="aside" hidden>
+        <p id="dataReviewText"></p>
+        <div class="buttons"><button id="backData">Cancel</button><button id="confirmData" class="primary"></button></div>
+      </div>
+      <p id="dataError" role="alert"></p>
+    </dialog>

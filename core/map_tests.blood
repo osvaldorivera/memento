@@ -1,0 +1,86 @@
+namespace memento
+
+test "bounds and incompatible estimates" {
+    assert validate(-1, 80) == 1
+    assert validate(130, 130) == 1
+    assert validate(0, 0) == 2
+    assert validate(35, 131) == 2
+    assert validate(80, 80) == 3
+    assert validate(81, 80) == 3
+    assert validate(129, 130) == 0
+    assert remaining(90, 75) == 0
+    assert percent(0, 0) == 0
+}
+
+test "present is the first week still ahead" {
+    assert weeks(35) == 1820
+    assert weeks(80) == 4160
+    assert remaining(35, 80) == 2340
+    assert percent(35, 80) == 438
+    assert percent(0, 1) == 0
+    assert week_state(0, 0) == 1
+    assert week_state(1819, 1820) == 0
+    assert week_state(1820, 1820) == 1
+    assert week_state(1821, 1820) == 2
+    assert week_at(1819) == 52 && year_at(1819) == 34
+    assert week_at(1820) == 1 && year_at(1820) == 35
+}
+
+test "all dots round trip through pointer selection at either width" {
+    for width in [320.0f64, 1024.0] {
+        let cols = columns(width)
+        let count = weeks(81)
+        assert decade_rows(cols) * cols == weeks(10)
+        for i in 0..count {
+            assert hit(x_at(i, cols), y_at(i, cols), cols, count) == i
+        }
+        assert hit(-1.0, 1.0, cols, count) == -1
+        assert hit(2.0, -1.0, cols, count) == -1
+    }
+    assert hit(x_at(52, 104), 0.5, 104, 52) == -1
+}
+
+test "keyboard navigation stops at both ends and follows row width" {
+    assert step(0, -1, 52) == 0
+    assert step(51, 1, 52) == 51
+    assert step(10, columns(310.0), 4160) == 62
+    assert step(10, columns(800.0), 4160) == 114
+    assert step(4160, -104, 4212) == 4056
+}
+
+test "pulse is deterministic, bounded and loops outside the grid" {
+    assert pulse(0.5, 0.0, 0.0) == pulse(0.5, 0.0, 6.0)
+    for i in 0..120 {
+        let light = pulse(0.5, 0.2, i.to_f64() / 20.0)
+        assert light >= 0.0 && light <= 1.0
+    }
+    assert pulse(0.645, 0.0, 3.0) > pulse(0.645, 1.0, 3.0)
+}
+
+test "milestone dates map to the age anchored week without a birth date" {
+    let today = std.time.parse_date("2026-12-27")?
+    let this_week = weeks(35)
+    assert milestone_week(today, today, 35) == this_week
+    assert milestone_week(std.time.parse_date("2026-12-24")?, today, 35) == this_week
+    assert milestone_week(std.time.parse_date("2026-12-23")?, today, 35) == this_week - 1
+    assert milestone_week(std.time.parse_date("2027-01-03")?, today, 35) == this_week + 1
+    assert milestone_week(std.time.parse_date("2027-01-04")?, today, 35) == this_week + 1
+    assert milestone_week(std.time.parse_date("2020-09-01")?, today, 35) >= 0
+    assert milestone_week(std.time.parse_date("2026-12-27")?, today, -1) == -1
+}
+
+test "viewport pitch and navigation preserve every reachable week" {
+    let cols = columns(1040.0)
+    let total = weeks(81)
+    assert board_y_pitch(1040.0, 100.0, cols, total, false) == 7.0
+    assert board_y_pitch(1040.0, 900.0, cols, total, false) > 7.0
+    assert navigate_week(0, 3, cols, total, 0) == cols
+    assert navigate_week(0, 7, cols, total, 0) == total - 1
+    assert navigate_week(total - 1, 8, cols, total, 1820) == 1820
+}
+
+test "milestone rebasing preserves relative dates and rejects out of bounds weeks" {
+    assert rebase_week(1820, 35, 36) == 1872
+    assert rebase_week(0, 35, 34) == -1
+    assert rebase_week(weeks(LIMIT) - 1, 35, 36) == -1
+}

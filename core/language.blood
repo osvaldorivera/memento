@@ -1,0 +1,140 @@
+namespace memento
+
+priv fn word(lang: str, key: str) -> str {
+    if lang == "en" { return key.clone() }
+    match key {
+        "Save the image with" => match lang { "es" => "Guarda la imagen con", "fr" => "Enregistrer l’image avec", "pt" => "Salve a imagem com", "ja" => "画像を保存", _ => key.clone() }
+        "Cannot read the memento profile." => match lang { "es" => "No se pudo leer el perfil.", "fr" => "Impossible de lire le profil.", "pt" => "Não foi possível ler o perfil.", "ja" => "プロフィールを読み込めません。", _ => key.clone() }
+        "Check name and total (1440 min/day max)" => match lang { "es" => "Revisa nombre y total (máx. 1440 min/día)", "fr" => "Vérifiez le nom et le total (1440 min/j max)", "pt" => "Confira nome e total (máx. 1440 min/dia)", "ja" => "名前と合計を確認（1日1440分まで）", _ => key.clone() }
+        "Invalid settings" => match lang { "es" => "Ajustes no válidos", "fr" => "Paramètres incorrects", "pt" => "Configurações inválidas", "ja" => "設定が無効です", _ => key.clone() }
+        "Age" => match lang { "es" => "Edad", "fr" => "Âge", "pt" => "Idade", "ja" => "年齢", _ => key.clone() }
+        "years" => match lang { "es" => "años", "fr" => "ans", "pt" => "anos", "ja" => "年", _ => key.clone() }
+        "weeks lived" => match lang { "es" => "semanas vividas", "fr" => "semaines vécues", "pt" => "semanas vividas", "ja" => "経過週", _ => key.clone() }
+        "weeks left" => match lang { "es" => "semanas restantes", "fr" => "semaines restantes", "pt" => "semanas restantes", "ja" => "残り週", _ => key.clone() }
+        "left" => match lang { "es" => "restantes", "fr" => "restantes", "pt" => "restantes", "ja" => "残り", _ => key.clone() }
+        "lived" => match lang { "es" => "vivido", "fr" => "vécu", "pt" => "vivido", "ja" => "経過", _ => key.clone() }
+        "now" => match lang { "es" => "ahora", "fr" => "présent", "pt" => "agora", "ja" => "今週", _ => key.clone() }
+        "remaining" => match lang { "es" => "restante", "fr" => "restant", "pt" => "restante", "ja" => "残り", _ => key.clone() }
+        "min/day" => match lang { "es" => "min/día", "fr" => "min/jour", "pt" => "min/dia", "ja" => "分/日", _ => key.clone() }
+        "Equivalent weeks" => match lang { "es" => "Semanas equivalentes", "fr" => "Semaines équivalentes", "pt" => "Semanas equivalentes", "ja" => "相当する週", _ => key.clone() }
+        "estimate, not a prediction" => match lang { "es" => "estimación, no predicción", "fr" => "estimation sans valeur prédictive", "pt" => "estimativa, não previsão", "ja" => "目安であり予測ではありません", _ => key.clone() }
+        "Estimate, not a prediction. 52 weeks per year." => match lang { "es" => "Estimación, no predicción. 52 semanas por año.", "fr" => "Estimation sans valeur prédictive. 52 semaines par an.", "pt" => "Estimativa, não previsão. 52 semanas por ano.", "ja" => "目安であり予測ではありません。1年は52週。", _ => key.clone() }
+        "1 mark = 1 week" => match lang { "es" => "1 marca = 1 semana", "fr" => "1 point = 1 semaine", "pt" => "1 marca = 1 semana", "ja" => "1点 = 1週", _ => key.clone() }
+        "task" => match lang { "es" => "actividad", "fr" => "activité", "pt" => "atividade", "ja" => "活動", _ => key.clone() }
+        "weeks" => match lang { "es" => "semanas", "fr" => "semaines", "pt" => "semanas", "ja" => "週", _ => key.clone() }
+        "yrs" => match lang { "es" => "años", "fr" => "ans", "pt" => "anos", "ja" => "年", _ => key.clone() }
+        "of" => match lang { "es" => "de", "fr" => "sur", "pt" => "de", "ja" => "/", _ => key.clone() }
+        "equivalent weeks lived" => match lang { "es" => "semanas equivalentes vividas", "fr" => "semaines équivalentes vécues", "pt" => "semanas equivalentes vividas", "ja" => "相当週", _ => key.clone() }
+        "past/future/now" => match lang { "es" => "pasado/futuro/ahora", "fr" => "passé/futur/présent", "pt" => "passado/futuro/agora", "ja" => "過去/未来/現在", _ => key.clone() }
+        "Profile updated" => match lang { "es" => "Perfil actualizado", "fr" => "Profil actualisé", "pt" => "Perfil atualizado", "ja" => "プロフィール更新", _ => key.clone() }
+        "Profile unavailable" => match lang { "es" => "Perfil no disponible", "fr" => "Profil indisponible", "pt" => "Perfil indisponível", "ja" => "プロフィールなし", _ => key.clone() }
+        "Change not saved. Check settings and retry." => match lang { "es" => "No guardado. Revisa los ajustes.", "fr" => "Échec. Vérifiez les réglages.", "pt" => "Erro ao salvar. Veja os ajustes.", "ja" => "保存できません。設定を確認してください。", _ => key.clone() }
+        "Age and estimate need a deliberate edit: press S, then enter life AGE ESTIMATE." => match lang { "es" => "Para editar pulsa S y escribe life EDAD ESTIMACIÓN.", "fr" => "Pour modifier, S puis life ÂGE ESTIMATION.", "pt" => "Para editar use S e life IDADE ESTIMATIVA.", "ja" => "編集は S の後に life 年齢 目安", _ => key.clone() }
+        "Profile updated. Reopen the editor." => match lang { "es" => "Perfil actualizado. Vuelve a editar.", "fr" => "Profil modifié. Rouvrez l’éditeur.", "pt" => "Perfil atualizado. Reabra o editor.", "ja" => "プロフィール更新。再度編集してください。", _ => key.clone() }
+        "Invalid · try life 35 80, shape square or milestone Name YYYY-MM-DD" => match lang { "es" => "Inválido · prueba life 35 80", "fr" => "Invalide · essayez life 35 80", "pt" => "Inválido · use life 35 80", "ja" => "無効 · 例 life 35 80", _ => key.clone() }
+        "s deliberate age/estimate edit   p profile   t activity   g shape   m milestone" => match lang { "es" => "s edad/estimación  p perfil  t actividad  g forma  m hito", "fr" => "s âge/estimation  p profil  t activité  g forme  m repère", "pt" => "s idade/estimativa  p perfil  t atividade  g forma  m marco", "ja" => "s 年齢/目安 p プロフィール t 活動 g 形 m 節目", _ => key.clone() }
+        "f auto   d dots   i image   a detail if it fits   : command" => match lang { "es" => "f auto  d puntos  i imagen  a detalle  : comando", "fr" => "f auto  d points  i image  a détail  : commande", "pt" => "f auto  d pontos  i imagem  a detalhe  : comando", "ja" => "f 自動 d 点 i 画像 a 詳細 : コマンド", _ => key.clone() }
+        "Esc cancel   Ctrl-U clear input   ? close help   q quit" => match lang { "es" => "Esc cancelar  Ctrl-U borrar  ? cerrar  q salir", "fr" => "Esc annuler  Ctrl-U effacer  ? fermer  q quitter", "pt" => "Esc cancelar  Ctrl-U limpar  ? fechar  q sair", "ja" => "Esc 取消 Ctrl-U 消去 ? 閉じる q 終了", _ => key.clone() }
+        "Minutes/day and name · Enter apply · Esc cancel" => match lang { "es" => "Min/día y nombre · Enter aplicar · Esc cancelar", "fr" => "Min/jour et nom · Entrée valider · Esc annuler", "pt" => "Min/dia e nome · Enter aplicar · Esc cancelar", "ja" => "分/日と名前 · Enter 適用 · Esc 取消", _ => key.clone() }
+        "life AGE ESTIMATE · Enter apply · Esc cancel" => match lang { "es" => "life EDAD ESTIMACIÓN · Enter aplicar · Esc cancelar", "fr" => "life ÂGE ESTIMATION · Entrée valider · Esc annuler", "pt" => "life IDADE ESTIMATIVA · Enter aplicar · Esc cancelar", "ja" => "life 年齢 目安 · Enter 適用 · Esc 取消", _ => key.clone() }
+        "q Quit  ? Help  s Edit  t Task" => match lang { "es" => "q Salir ? Ayuda s Editar t Tarea", "fr" => "q Fin ? Aide s Modifier t Tâche", "pt" => "q Sair ? Ajuda s Editar t Tarefa", "ja" => "q 終了 ? ヘルプ s 編集 t 活動", _ => key.clone() }
+        "S Edit  T Task  C Theme  X Toggle  ? Help  Q Quit" => match lang { "es" => "S Editar T Tarea C Tema X Alternar ? Ayuda Q Salir", "fr" => "S Modifier T Activité C Thème X Afficher ? Aide Q Quitter", "pt" => "S Editar T Tarefa C Tema X Alternar ? Ajuda Q Sair", "ja" => "S 編集 T 活動 C テーマ X 切替 ? ヘルプ Q 終了", _ => key.clone() }
+        "Week" => match lang { "es" => "Semana", "fr" => "Semaine", "pt" => "Semana", "ja" => "週", _ => key.clone() }
+        "Milestones" => match lang { "es" => "Hitos", "fr" => "Étapes", "pt" => "Marcos", "ja" => "節目", _ => key.clone() }
+        "Inspection only. Profile unchanged." => match lang { "es" => "Solo consulta. Perfil sin cambios.", "fr" => "Consultation seule. Profil inchangé.", "pt" => "Só consulta. Perfil inalterado.", "ja" => "確認のみ。プロフィールに変更はありません。", _ => key.clone() }
+        "Estimate, not a prediction. Each dot is one week." => match lang { "es" => "Estimación, no predicción. Cada punto es una semana.", "fr" => "Estimation sans valeur prédictive. Chaque point représente une semaine.", "pt" => "Estimativa, não previsão. Cada ponto é uma semana.", "ja" => "推定であり予測ではありません。1つの点は1週間です。", _ => key.clone() }
+        "Profiles" => match lang { "es" => "Perfiles", "fr" => "Profils", "pt" => "Perfis", "ja" => "プロフィール", _ => key.clone() }
+        "Blood red · vivid" => match lang { "es" => "Rojo sangre · vivo", "fr" => "Rouge sang · vif", "pt" => "Vermelho sangue · vivo", "ja" => "深紅", _ => key.clone() }
+        "Passive blue · quiet" => match lang { "es" => "Azul sereno · suave", "fr" => "Bleu doux · calme", "pt" => "Azul suave · calmo", "ja" => "淡い青", _ => key.clone() }
+        "Circle" => match lang { "es" => "Círculo", "fr" => "Cercle", "pt" => "Círculo", "ja" => "円", _ => key.clone() }
+        "Square" => match lang { "es" => "Cuadrado", "fr" => "Carré", "pt" => "Quadrado", "ja" => "四角", _ => key.clone() }
+        "AGE" => match lang { "es" => "EDAD", "fr" => "ÂGE", "pt" => "IDADE", "ja" => "年齢", _ => key.clone() }
+        "ESTIMATE" => match lang { "es" => "ESTIMACIÓN", "fr" => "ESTIMATION", "pt" => "ESTIMATIVA", "ja" => "目安", _ => key.clone() }
+        "WEEKS LIVED" => match lang { "es" => "VIVIDAS", "fr" => "VÉCUES", "pt" => "VIVIDAS", "ja" => "経過週", _ => key.clone() }
+        "WEEKS LEFT" => match lang { "es" => "RESTANTES", "fr" => "RESTANTES", "pt" => "RESTANTES", "ja" => "残り週", _ => key.clone() }
+        "Open memento…" => match lang { "es" => "Abrir memento…", "fr" => "Ouvrir memento…", "pt" => "Abrir memento…", "ja" => "memento を開く…", _ => key.clone() }
+        "Open memento.observer" => match lang { "es" => "Abrir memento.observer", "fr" => "Ouvrir memento.observer", "pt" => "Abrir memento.observer", "ja" => "memento.observer を開く", _ => key.clone() }
+        "Reveal desktop icons" => match lang { "es" => "Mostrar iconos", "fr" => "Afficher les icônes", "pt" => "Mostrar ícones", "ja" => "アイコンを表示", _ => key.clone() }
+        "Show desktop overlay" => match lang { "es" => "Mostrar en el escritorio", "fr" => "Afficher sur le bureau", "pt" => "Mostrar na mesa", "ja" => "デスクトップに表示", _ => key.clone() }
+        "Show metrics at top" => match lang { "es" => "Mostrar métricas arriba", "fr" => "Afficher les chiffres en haut", "pt" => "Mostrar métricas no topo", "ja" => "上部に指標を表示", _ => key.clone() }
+        "Play life so far · 10 seconds" => match lang { "es" => "Reproducir vida · 10 s", "fr" => "Revoir le parcours · 10 s", "pt" => "Rever a vida · 10 s", "ja" => "これまでを再生 · 10秒", _ => key.clone() }
+        "Dot size" => match lang { "es" => "Tamaño de punto", "fr" => "Taille des points", "pt" => "Tamanho do ponto", "ja" => "点の大きさ", _ => key.clone() }
+        "Dot spacing" => match lang { "es" => "Separación", "fr" => "Espacement", "pt" => "Espaçamento", "ja" => "点の間隔", _ => key.clone() }
+        "Small" => match lang { "es" => "Pequeño", "fr" => "Petit", "pt" => "Pequeno", "ja" => "小", _ => key.clone() }
+        "Compact" => match lang { "es" => "Compacto", "fr" => "Compact", "pt" => "Compacto", "ja" => "コンパクト", _ => key.clone() }
+        "Default" => match lang { "es" => "Predeterminado", "fr" => "Par défaut", "pt" => "Padrão", "ja" => "標準", _ => key.clone() }
+        "Large" => match lang { "es" => "Grande", "fr" => "Grand", "pt" => "Grande", "ja" => "大", _ => key.clone() }
+        "Extra large" => match lang { "es" => "Muy grande", "fr" => "Très grand", "pt" => "Muito grande", "ja" => "特大", _ => key.clone() }
+        "Close" => match lang { "es" => "Juntos", "fr" => "Rapproché", "pt" => "Próximo", "ja" => "最小", _ => key.clone() }
+        "Tight" => match lang { "es" => "Estrecho", "fr" => "Serré", "pt" => "Apertado", "ja" => "狭い", _ => key.clone() }
+        "Open" => match lang { "es" => "Separado", "fr" => "Espacé", "pt" => "Espaçado", "ja" => "広い", _ => key.clone() }
+        "Wide" => match lang { "es" => "Amplio", "fr" => "Large", "pt" => "Amplo", "ja" => "最大", _ => key.clone() }
+        "Theme" => match lang { "es" => "Tema", "fr" => "Thème", "pt" => "Tema", "ja" => "テーマ", _ => key.clone() }
+        "Week mark shape" => match lang { "es" => "Forma", "fr" => "Forme", "pt" => "Forma", "ja" => "週の形", _ => key.clone() }
+        "Create or manage profiles…" => match lang { "es" => "Gestionar perfiles…", "fr" => "Gérer les profils…", "pt" => "Gerenciar perfis…", "ja" => "プロフィール管理…", _ => key.clone() }
+        "Profile" => match lang { "es" => "Perfil", "fr" => "Profil", "pt" => "Perfil", "ja" => "プロフィール", _ => key.clone() }
+        "Display" => match lang { "es" => "Pantalla", "fr" => "Écran", "pt" => "Tela", "ja" => "ディスプレイ", _ => key.clone() }
+        "Follow primary display" => match lang { "es" => "Usar pantalla principal", "fr" => "Suivre l’écran principal", "pt" => "Usar tela principal", "ja" => "主画面に追従", _ => key.clone() }
+        "Open at login" => match lang { "es" => "Abrir al iniciar sesión", "fr" => "Ouvrir à la connexion", "pt" => "Abrir ao iniciar sessão", "ja" => "ログイン時に開く", _ => key.clone() }
+        "Quit memento" => match lang { "es" => "Salir de memento", "fr" => "Quitter memento", "pt" => "Sair do memento", "ja" => "memento を終了", _ => key.clone() }
+        "Left third" => match lang { "es" => "Tercio izquierdo", "fr" => "Tiers gauche", "pt" => "Terço esquerdo", "ja" => "左3分の1", _ => key.clone() }
+        "Left half" => match lang { "es" => "Mitad izquierda", "fr" => "Moitié gauche", "pt" => "Metade esquerda", "ja" => "左半分", _ => key.clone() }
+        "Full desktop" => match lang { "es" => "Escritorio completo", "fr" => "Bureau entier", "pt" => "Mesa inteira", "ja" => "デスクトップ全体", _ => key.clone() }
+        "Right half" => match lang { "es" => "Mitad derecha", "fr" => "Moitié droite", "pt" => "Metade direita", "ja" => "右半分", _ => key.clone() }
+        "Right third" => match lang { "es" => "Tercio derecho", "fr" => "Tiers droit", "pt" => "Terço direito", "ja" => "右3分の1", _ => key.clone() }
+        "Edit" => match lang { "es" => "Editar", "fr" => "Édition", "pt" => "Editar", "ja" => "編集", _ => key.clone() }
+        "Undo" => match lang { "es" => "Deshacer", "fr" => "Annuler", "pt" => "Desfazer", "ja" => "取り消す", _ => key.clone() }
+        "Cut" => match lang { "es" => "Cortar", "fr" => "Couper", "pt" => "Recortar", "ja" => "切り取り", _ => key.clone() }
+        "Copy" => match lang { "es" => "Copiar", "fr" => "Copier", "pt" => "Copiar", "ja" => "コピー", _ => key.clone() }
+        "Paste" => match lang { "es" => "Pegar", "fr" => "Coller", "pt" => "Colar", "ja" => "貼り付け", _ => key.clone() }
+        "Select All" => match lang { "es" => "Seleccionar todo", "fr" => "Tout sélectionner", "pt" => "Selecionar tudo", "ja" => "すべて選択", _ => key.clone() }
+        "Reload" => match lang { "es" => "Recargar", "fr" => "Recharger", "pt" => "Recarregar", "ja" => "再読み込み", _ => key.clone() }
+        "Quit" => match lang { "es" => "Salir", "fr" => "Quitter", "pt" => "Sair", "ja" => "終了", _ => key.clone() }
+        "The app is missing its life table." => match lang { "es" => "Falta la tabla.", "fr" => "Tableau introuvable.", "pt" => "Tabela ausente.", "ja" => "表がありません。", _ => key.clone() }
+        "Please reinstall memento from the complete app bundle." => match lang { "es" => "Reinstala la app completa.", "fr" => "Réinstallez l’application complète.", "pt" => "Reinstale o app completo.", "ja" => "アプリを再インストールしてください。", _ => key.clone() }
+        "The life table closed unexpectedly." => match lang { "es" => "La tabla se cerró inesperadamente.", "fr" => "Le tableau s’est fermé inopinément.", "pt" => "A tabela fechou inesperadamente.", "ja" => "表が予期せず閉じました。", _ => key.clone() }
+        "Reload to reopen your saved settings." => match lang { "es" => "Recarga para recuperar los ajustes.", "fr" => "Rechargez les réglages enregistrés.", "pt" => "Recarregue os ajustes salvos.", "ja" => "保存した設定を再読み込みしてください。", _ => key.clone() }
+        "Could not load the memento profile. Open settings." => match lang { "es" => "No se pudo cargar el perfil. Abre ajustes.", "fr" => "Profil inaccessible. Ouvrez les réglages.", "pt" => "Perfil indisponível. Abra os ajustes.", "ja" => "プロフィールを読み込めません。設定を開いてください。", _ => key.clone() }
+        _ => key.clone()
+    }
+}
+
+priv fn guide_text(lang: str) -> str {
+    match lang {
+        "es" => "0–1440 minutos al día. Usa : y pulsa Intro para ejecutar un comando.\nlife 42 85  editar edad y años estimados\nprofile Alex  abrir o crear un perfil local\ntask 90 X  modelar 90 minutos diarios de X\ntheme passive-blue  cambiar tema (o blood-red)\nshape square  cuadrados o círculos (circle)\nmilestone X 2026-01-10 2029-05-20  marcar fecha o intervalo\nunmilestone X  borrar hito\nuntask X  quitar actividad\noff / on  ocultar o mostrar\nall / fit  detalle / ajuste automático\ntext / image  texto / gráficos iTerm2\nhelp / q  ayuda / salir\n"
+        "fr" => "0 à 1440 minutes par jour. Tapez : puis la commande et Entrée.\nlife 42 85  modifier l’âge et la durée estimée\nprofile Alex  ouvrir ou créer un profil local\ntask 90 X  simuler 90 minutes de X par jour\ntheme passive-blue  changer de thème (ou blood-red)\nshape square  carrés ou cercles (circle)\nmilestone X 2026-01-10 2029-05-20  marquer une date ou période\nunmilestone X  supprimer le repère\nuntask X  retirer l’activité\noff / on  masquer ou afficher\nall / fit  détails / ajustement automatique\ntext / image  texte / image iTerm2\nhelp / q  aide / quitter\n"
+        "pt" => "0–1440 minutos por dia. Digite : e o comando e pressione Enter.\nlife 42 85  editar idade e anos estimados\nprofile Alex  abrir ou criar um perfil local\ntask 90 X  simular 90 minutos de X por dia\ntheme passive-blue  mudar o tema (ou blood-red)\nshape square  quadrados ou círculos (circle)\nmilestone X 2026-01-10 2029-05-20  marcar data ou intervalo\nunmilestone X  remover marco\nuntask X  remover atividade\noff / on  ocultar ou mostrar\nall / fit  detalhes / ajuste automático\ntext / image  texto / imagem iTerm2\nhelp / q  ajuda / sair\n"
+        "ja" => "1日0～1440分。: の後にコマンドを入力してEnterを押します。\nlife 42 85  年齢と推定年数を編集\nprofile Alex  プロフィールを開く・作成\ntask 90 X  Xを毎日90分として表示\ntheme passive-blue  テーマを変更（またはblood-red）\nshape square  四角または丸（circle）\nmilestone X 2026-01-10 2029-05-20  日付または期間を記録\nunmilestone X  節目を削除\nuntask X  活動を削除\noff / on  非表示・表示\nall / fit  詳細・自動調整\ntext / image  文字・iTerm2画像\nhelp / q  ヘルプ・終了\n"
+        _ => HELP.clone()
+    }
+}
+
+// Accept a language tag or POSIX locale, without treating arbitrary prefixes
+// such as "format" or "english" as a language. Empty lets a host try the next.
+priv fn language_code(locale: str) -> str {
+    let value = std.text.ascii_lower_str(locale.trim())
+    for code in ["en", "es", "fr", "pt", "ja"] {
+        if value == code || value.starts_with("$code-") || value.starts_with("${code}_")
+            || value.starts_with("$code.") || value.starts_with("$code@") { return code.clone() }
+    }
+    ""
+}
+
+@export("mm_language")
+pub fn mm_language(raw: [u8], mut dest: [u8]) -> u32 {
+    if raw.len() > 256 || dest.len() < 2 { return 0 }
+    let code = language_code(std.text.from_utf8_slice(raw) ?? "")
+    if code.is_empty() { return 0 }
+    let _ = std.slice.copy_bytes(mut dest, code)
+    2
+}
+
+@export("mm_localize")
+pub fn mm_localize(language: [u8], raw: [u8], mut dest: [u8]) -> u32 {
+    if language.len() != 2 || raw.len() > 4096 { return 0 }
+    let lang = std.text.from_utf8_slice(language) ?? ""
+    let key = std.text.from_utf8_slice(raw) ?? ""
+    let text = word(lang, key)
+    if dest.len() >= text.len() { let _ = std.slice.copy_bytes(mut dest, text) }
+    text.len().to_u32()
+}

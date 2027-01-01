@@ -1,0 +1,37 @@
+namespace memento
+
+priv const WEEKS: i32 = 52
+priv const LIMIT: i32 = 130
+priv const DEFAULT_AGE: i32 = 35
+priv const DEFAULT_SPAN: i32 = 80
+
+/// A year is exactly 52 slots. Age is in completed years, with no calendar input.
+pub fn validate(age: i32, span: i32) -> i32 {
+    if age < 0 || age >= LIMIT { return 1 }
+    if span < 1 || span > LIMIT { return 2 }
+    if span <= age { return 3 }
+    0
+}
+
+pub fn weeks(years: i32) -> i32 {
+    std.num.clamp(years, 0, LIMIT) * WEEKS
+}
+
+pub fn remaining(age: i32, span: i32) -> i32 {
+    std.num.max(0, weeks(span) - weeks(age))
+}
+
+/// Tenths of a percent, rounded to nearest.
+pub fn percent(age: i32, span: i32) -> i32 {
+    if validate(age, span) != 0 { return 0 }
+    (1000 * age + span / 2) / span
+}
+
+pub fn year_at(index: i32) -> i32 { index / WEEKS }
+
+pub fn week_at(index: i32) -> i32 { index % WEEKS + 1 }
+
+/// The first uncompleted week is the present, included in remaining.
+pub fn week_state(index: i32, elapsed: i32) -> i32 {
+    if index < elapsed { 0 } else if index == elapsed { 1 } else { 2 }
+}

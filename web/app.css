@@ -1,0 +1,32 @@
+#webBar,.localState,.webActions{display:flex;align-items:center}
+#webBar{border-bottom:1px solid var(--line);min-height:50px;gap:0 16px;flex-wrap:wrap;padding:4px 0}
+.localState{font-size:13px;color:var(--sub);gap:9px}
+.localState i{width:7px;height:7px;border-radius:50%;background:#91c4af}
+#webBar[data-state="sample"] i,#webBar[data-state="temporary"] i{background:#e9ba7c}
+#webBar button{font-size:13px;padding:0 8px;min-height:36px}
+#webBar #customize{color:#f1ca92}
+.webActions{margin-left:auto}
+#install:before{content:"↓";font-size:17px;color:#f1ca92}
+#data{border-left:1px solid var(--line);border-radius:0;padding-right:0!important}
+#installDialog,#dataDialog{max-height:90dvh;width:min(92vw,500px);overflow:auto;overscroll-behavior:contain}
+#installDialog h3,#dataDialog h3{font-size:16px;margin:21px 0 0}
+#installDialog p,#dataDialog p{margin:8px 0;font-size:14px}
+#installDialog strong{color:#eee6d7}
+#installDialog button:not(.close),#dataDialog button:not(.close){margin-top:10px}
+.aside{padding:14px;border-left:2px solid #e9ba7c;background:#e9ba7c0c}
+#dataDialog label{margin-top:9px;font-size:13px}
+#dataDialog input{font-size:16px}
+#dataError,#forget{color:#ffa79e}
+#offline{color:#91c4af}
+#file{font-size:13px!important}
+#webRecovery{margin:20px auto}
+@media(max-width:720px){
+  .bar{flex-wrap:wrap;height:auto;min-height:62px;gap:5px;padding:8px 0}
+  .bar nav{flex-wrap:wrap;gap:1px;margin-left:auto}
+  #webBar{gap:0 5px}
+  .localState,#webBar button{font-size:12px}
+  #webBar button{padding:0 5px}
+  #webBar[data-state="sample"] .localState{flex-basis:100%;padding:6px 0 0}
+  #webBar #customize{padding-left:0}
+}
+@media(display-mode:standalone){body{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}}

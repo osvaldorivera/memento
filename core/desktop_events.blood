@@ -1,0 +1,57 @@
+namespace memento
+
+// AppKit forwards physical key codes. No keyboard event on the field
+// changes the active table, estimate, or presentation preferences.
+@export("mm_desktop_key")
+pub fn desktop_key(code: i32, selected: i32, total: i32) -> i32 {
+    if total <= 0 { return -1 }
+    let delta: i32 = match code {
+        123 => -1
+        124 => 1
+        36 => 0
+        _ => { return -1 }
+    }
+    step(selected, delta, total)
+}
+
+// Host timer handles never enter the model. A negative epoch means idle.
+// start, tick and draw share the same deadline and motion preference.
+priv const REPLAY_EPOCH: u64 = 0
+priv const REPLAY_SECONDS: u64 = 1
+priv const LIGHT_CLOCK: u64 = 2
+priv const REPLAY_INTERVAL: u64 = 3
+
+priv fn replay_idle(mut frame: [f64]) {
+    frame[REPLAY_EPOCH] = -1.0
+    frame[REPLAY_SECONDS] = -1.0
+    frame[REPLAY_INTERVAL] = 0.0
+}
+
+priv fn replay_tick(mut frame: [f64], lived: i32, now: f64) {
+    let elapsed = now - frame[REPLAY_EPOCH]
+    if frame[REPLAY_EPOCH] < 0.0 || elapsed < 0.0 || mm_replay(lived, elapsed) >= lived {
+        replay_idle(mut frame)
+        return
+    }
+    frame[REPLAY_SECONDS] = elapsed
+    frame[REPLAY_INTERVAL] = 1.0 / 30.0
+}
+
+@export("mm_desktop_clock")
+pub fn desktop_clock(mut frame: [f64], event: i32, lived: i32, now: f64, reduced: i32) -> bool {
+    if frame.len() != 4 { return false }
+    frame[LIGHT_CLOCK] = if reduced != 0 { -1.0 } else { now }
+    if reduced != 0 || lived <= 0 || now < 0.0 {
+        replay_idle(mut frame)
+        return false
+    }
+    match event {
+        1 => {
+            frame[REPLAY_EPOCH] = now
+            replay_tick(mut frame, lived, now)
+        }
+        2 => replay_tick(mut frame, lived, now)
+        _ => replay_idle(mut frame)
+    }
+    frame[REPLAY_INTERVAL] > 0.0
+}

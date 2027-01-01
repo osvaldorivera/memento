@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101113">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+  <title data-i18n="title">memento · Your life in weeks</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="i18n.js" defer></script>
+  <script src="i18n/es.js" defer></script>
+  <script src="i18n/fr.js" defer></script>
+  <script src="i18n/pt.js" defer></script>
+  <script src="i18n/ja.js" defer></script>
+  <script src="i18n/phrases.js" defer></script>
+  <script src="i18n/runtime.js" defer></script>
+  <script src="blood.js" defer></script>
+  <script src="native.js" defer></script>
+  <script src="web/bridge.js" defer></script>
+  <script src="page.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand">
+        <button id="headerGlass" type="button" aria-label="Pause miniature hourglass">
+          <span><img src="hourglass/mark.webp" alt="" width="3840" height="80"></span>
+        </button>
+        memento
+      </div>
+      <nav aria-label="Page controls">
+        <template data-controls="5"></template>
+      </nav>
+    </div>
+  </header>
+  <p id="sync" class="wrap" role="status" data-i18n="sync">Opening your local table…</p>
+  <main class="wrap">
+    <section class="hero" aria-labelledby="title">
+      <div class="intro">
+        <h1 id="title">Your life in <em>weeks.</em></h1>
+        <p data-i18n="intro">Each dot is a week. How will you spend the time you have?</p>
+        <dl class="stats" aria-live="polite" aria-atomic="true">
+          <div><dt data-i18n="statWeeksLived">Weeks lived</dt><dd id="lived">—</dd></div>
+          <div><dt data-i18n="statEstWeeksLeft">Est. weeks left</dt><dd id="left">—</dd></div>
+          <div><dt data-i18n="statLifeLived">Life lived</dt><dd id="percent">—</dd></div>
+        </dl>
+        <p class="table-context"><span id="summary"></span><span data-i18n="caption">Life expectancy is an estimate, not a prediction.</span></p>
+      </div>
+    </section>
+    <noscript>Enable JavaScript and WebAssembly to display the interactive week map.</noscript>
+    <p id="failure" role="alert" hidden data-i18n="failure">The week map couldn’t load. This page needs WebAssembly and the included Blood module.</p>
+    <section id="panel" aria-label="Life in weeks table">
+      <template data-controls="6"></template>
+      <div id="overlay" hidden>
+        <span id="projection" aria-live="polite"></span>
+        <button id="remove" aria-label="Hide activities">×</button>
+      </div>
+      <div id="plot">
+        <div id="ages" aria-hidden="true"></div>
+        <div id="surface">
+          <canvas id="weeks" tabindex="0" role="slider" aria-label="Explore weeks of life" aria-valuemin="1"
+            aria-valuenow="1" aria-valuemax="4160" aria-describedby="directions"></canvas>
+          <div id="tip" hidden aria-hidden="true"></div>
+        </div>
+      </div>
+      <p id="directions" class="sr" data-i18n="directions">Use left and right for weeks, up and down for rows, Page Up and Page Down for years, Home and End for the first and last week, and Escape to return to this week.</p>
+    </section>
+    <dialog id="settings" aria-labelledby="settingsTitle">
+      <button class="close" aria-label="Close settings">×</button>
+      <h2 id="settingsTitle" data-i18n="settingsTitle">Your settings</h2>
+      <p data-i18n="settingsBody">Use whole years. Changes also appear in the terminal and desktop overlay on this Mac.</p>
+      <template data-controls="0"></template>
+    </dialog>
+    <dialog id="milestones" aria-labelledby="milestoneTitle">
+      <button class="close" aria-label="Close milestones">×</button>
+      <h2 id="milestoneTitle" data-i18n="milestoneTitle">Mark a passage of life</h2>
+      <p data-i18n="milestoneText">Enter a date or a date range. memento maps it to week marks using your entered age; it never asks for or stores a birth date.</p>
+      <template data-controls="1"></template>
+      <h3 data-i18n="savedMilestones">Saved milestones</h3>
+      <ul id="milestoneList" aria-label="Saved milestones"></ul>
+    </dialog>
+    <dialog id="profilesDialog" aria-labelledby="profilesTitle">
+      <button class="close" aria-label="Close profiles">×</button>
+      <h2 id="profilesTitle" data-i18n="profilesTitle">People and tables</h2>
+      <p data-i18n="profilesText">Create a private table for yourself or someone you care about. Each named profile keeps its own age, estimate, activities, theme, mark shape and milestone ranges on this device.</p>
+      <label for="profilesSearch" data-i18n="findProfile">Find a saved profile</label>
+      <input id="profilesSearch" type="search" maxlength="128" autocomplete="off" aria-controls="profilesList">
+      <ul id="profilesList" aria-label="Saved profiles"></ul>
+      <h3 data-i18n="addPerson">Add a person</h3>
+      <template data-controls="2"></template>
+    </dialog>
+    <dialog id="tasks" aria-labelledby="taskTitle">
+      <button class="close" aria-label="Close activities">×</button>
+      <h2 id="taskTitle" data-i18n="tasksTitle">Time spent on…</h2>
+      <p data-i18n="tasksText">Estimate a daily average over the time you’ve lived. Count each minute once, up to 24 hours a day.</p>
+      <div class="activityBudget"><span id="dailyBudget" aria-live="polite"></span><button id="toggleStack" type="button"></button></div>
+      <ul id="savedTasks"></ul>
+      <template data-controls="3"></template>
+    </dialog>
+    <dialog id="exports" aria-labelledby="exportTitle">
+      <button class="close" aria-label="Close downloads">×</button>
+      <h2 id="exportTitle" data-i18n="exportsTitle">Download</h2>
+      <p data-i18n="exportsText">Save the current table as an image or a spreadsheet with one row per week. Files include your current settings.</p>
+      <template data-controls="4"></template>
+      <p role="alert" id="saveError"></p>
+    </dialog>
+
+    <dialog id="help" aria-labelledby="helpTitle">
+      <button class="close" aria-label="Close explanation">×</button>
+      <h2 id="helpTitle" data-i18n="helpTitle">How it works</h2>
+      <p data-i18n="helpBody">Our time is finite. The Stoic practice is to let that knowledge guide what you do today.</p>
+      <p data-i18n="helpP1">Read left to right, starting at birth. Each year has 52 dots. A larger gap between rows marks a decade.</p>
+      <p data-i18n="helpP2">Your chosen theme colors elapsed weeks; open outlines mark the estimate ahead. The red ring marks the present week, the first week of your entered age. It’s included in estimated weeks left.</p>
+      <p data-i18n="helpP3">The gentle fill pulse is inspired by flowing blood. It changes the light inside dots without moving them or changing their week status. It measures no health data and cannot predict your lifespan.</p>
+      <p data-i18n="helpP4">Colors show estimated time spent within weeks lived. Activities fill in order from the first week. These blocks represent durations, not dates.</p>
+      <p data-i18n="helpP5">Tap a dot or focus the grid and use the arrow keys. Press Escape to return to this week. Pause the fill animation anytime.</p>
+      <button class="primary closeHelp" data-i18n="gotIt">Got it</button>
+    </dialog>
+  </main>
+  <footer class="app-credit wrap"><span><span>Built with Blood 🩸</span> · <a class="maker-link" href="https://sossie.ai" rel="noreferrer">sossie.ai</a></span> <a class="coffee-button" href="https://buymeacoffee.com/sossie" rel="noreferrer">Buy me a coffee</a></footer>
+</body>
+</html>

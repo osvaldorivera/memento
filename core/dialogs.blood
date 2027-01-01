@@ -1,0 +1,169 @@
+namespace memento
+
+// A dialog opened for a guided preview may populate fields and validate
+// them, but must not steal focus from the tour or open a modal window.
+@derive(std.Json)
+priv struct DialogPlan {
+    priv id: str
+    priv focus: str
+    priv modal: bool
+    priv clear: str
+    priv initialize: str
+}
+
+priv fn dialog_plan(id: str, preview: bool) -> Option<DialogPlan> {
+    let plan = DialogPlan {
+        id: id.clone(),
+        modal: !preview,
+        focus: "",
+        clear: "",
+        initialize: ""
+    }
+    match id {
+        "settings" => {
+            plan.focus = "age"
+            plan.initialize = "settings"
+        }
+        "profilesDialog" => {
+            plan.focus = "profileName"
+            plan.initialize = "profiles"
+        }
+        "milestones" => {
+            plan.focus = "milestoneName"
+            plan.clear = "milestoneError"
+            plan.initialize = "marks"
+        }
+        "tasks" => {
+            plan.focus = "task"
+            plan.initialize = "tasks"
+        }
+        "exports" => plan.clear = "saveError"
+        "help" | "installDialog" | "dataDialog" => {}
+        _ => { return .None }
+    }
+    if preview { plan.focus = "" }
+    .Some(move plan)
+}
+
+@export("mm_dialog")
+pub fn web_dialog(raw: [u8], preview: bool, mut dest: [u8]) -> u32 {
+    if raw.len() > 128 { return 0 }
+    let text = std.text.from_utf8_slice(raw) ?? ""
+    let .Some(id) = (try std.json.decode<str>(text)).ok() else { return 0 }
+    let .Some(plan) = dialog_plan(id, preview) else { return 0 }
+    let encoded = std.json.encode(plan)
+    if dest.len() >= encoded.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}
+
+@derive(std.Json)
+priv struct SettingsEvent {
+    priv event: str
+    priv revision: i64
+    priv current: TableEdit
+    priv fields: TableEdit
+    priv reviewed: TableEdit
+}
+
+@derive(std.Json)
+priv struct SettingsPlan {
+    priv operation: str
+    priv focus: str = ""
+    priv error: str = ""
+    priv values: TableEdit
+}
+
+// Confirm only the exact fields previously reviewed. This includes
+// changes that did not produce an input event, such as an autofill.
+priv fn matches_review(input: SettingsEvent) -> bool {
+    let before = input.reviewed
+    let now = input.fields
+    before.action == "settings"
+        && !before.confirmed
+        && before.revision == input.revision
+        && before.age == now.age
+        && before.span == now.span
+        && before.theme == now.theme
+        && before.shape == now.shape
+        && validate(now.age, now.span) == 0
+        && valid_theme(now.theme)
+        && (now.shape == "circle" || now.shape == "square")
+}
+
+priv fn settings_event(input: SettingsEvent) -> SettingsPlan {
+    let plan = SettingsPlan {
+        operation: "discard",
+        values: input.current.clone()
+    }
+    match input.event {
+        "open" => plan.operation = "fill"
+        "reset" => {
+            plan.operation = "fill"
+            plan.values.age = DEFAULT_AGE
+            plan.values.span = DEFAULT_SPAN
+        }
+        "back" => plan.focus = "age"
+        "input" | "close" => {}
+        "confirm" => {
+            if input.reviewed.action != "settings" { return plan }
+            if !matches_review(input) {
+                plan.operation = "invalid"
+                plan.error = "changeNotSavedSettings"
+                plan.focus = "age"
+            } else {
+                plan.operation = "commit"
+                plan.values = input.reviewed.clone()
+                plan.values.confirmed = true
+            }
+        }
+        _ => plan.operation = "ignore"
+    }
+    plan
+}
+
+@export("mm_settings_event")
+pub fn web_settings(raw: [u8], mut dest: [u8]) -> u32 {
+    if raw.len() > 8192 { return 0 }
+    let text = std.text.from_utf8_slice(raw) ?? ""
+    let .Some(event) = (try std.json.decode<SettingsEvent>(text)).ok() else { return 0 }
+    let encoded = std.json.encode(settings_event(event))
+    if dest.len() >= encoded.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}
+
+@derive(std.Json, Copy)
+priv struct MarkState {
+    priv playing: bool
+    priv hidden: bool
+    priv reduced: bool
+}
+
+@derive(std.Json)
+priv struct MarkPresentation {
+    priv playing: bool
+    priv running: bool
+    priv label: str
+}
+
+priv fn header_mark(state: MarkState, action: i32) -> MarkPresentation {
+    let playing = match action {
+        0 => !state.reduced
+        1 => !state.playing
+        _ => state.playing
+    }
+    MarkPresentation {
+        playing,
+        running: playing && !state.hidden,
+        label: if playing { "Pause miniature hourglass" } else { "Play miniature hourglass" }
+    }
+}
+
+@export("mm_header_mark")
+pub fn web_mark(raw: [u8], action: i32, mut dest: [u8]) -> u32 {
+    if raw.len() > 1024 { return 0 }
+    let text = std.text.from_utf8_slice(raw) ?? ""
+    let .Some(state) = (try std.json.decode<MarkState>(text)).ok() else { return 0 }
+    let encoded = std.json.encode(header_mark(state, action))
+    if dest.len() >= encoded.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}

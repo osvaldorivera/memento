@@ -1,0 +1,97 @@
+namespace memento
+
+priv struct Controls {
+    priv opened_at: i64 = 0
+    priv edit: bool = false
+    priv input: std.bytes.Bytes = std.bytes.Bytes.new()
+    priv notice: str = ""
+    priv escape: i32 = 0
+    priv help: bool = false
+    priv quit: bool = false
+}
+
+priv fn begin_edit(mut c: Controls, prefix: str) {
+    c.help = false
+    c.edit = true
+    c.input.clear()
+    c.input.push_str(prefix)
+}
+
+priv fn cancel(mut c: Controls) {
+    c.escape = 0
+    c.edit = false
+    c.help = false
+    c.notice = ""
+    c.input.clear()
+}
+
+priv fn edit_key(mut v: View, mut c: Controls, k: u8, today: std.time.Date) {
+    if k == 13 || k == 10 {
+        let line = (c.input.to_str() ?? "").trim()
+        if line == "quit" || line == "q" { c.quit = true; return }
+        if line == "help" { cancel(mut c); c.help = true; return }
+        if c.opened_at != v.revision {
+            cancel(mut c)
+            c.notice = "Profile updated. Reopen the editor."
+            return
+        }
+        if line.is_empty() || change(mut v, line, today) { cancel(mut c) } else {
+            c.notice = if line.starts_with("task ") { "Check name and total (1440 min/day max)" }
+                else { "Invalid · try life 35 80, shape square or milestone Name YYYY-MM-DD" }
+        }
+    } else if k == 127 || k == 8 {
+        let n = c.input.len()
+        if n > 0 {
+            let pos = n - 1
+            while pos > 0 && c.input.byte(pos) >= 128 && c.input.byte(pos) < 192 { pos -= 1 }
+            c.input.truncate(pos)
+        }
+    } else if k == 21 {
+        c.input.clear()
+    } else if k >= 32 && c.input.len() < 128 {
+        c.input.push_byte(k)
+    }
+}
+
+/// Decode cursor sequences even when the terminal splits them across reads.
+priv fn key(mut v: View, mut c: Controls, k: u8, today: std.time.Date) {
+    if k == 3 || k == 4 { c.quit = true; return }
+    if k == 27 { c.escape = 1; return }
+    if c.escape == 1 {
+        if k == '[' || k == 'O' { c.escape = 2; return }
+        cancel(mut c)
+        return
+    }
+    c.notice = ""
+    if c.escape == 2 {
+        if k < 64 { return }
+        c.escape = 0
+        if !c.edit { c.notice = "Age and estimate need a deliberate edit: press S, then enter life AGE ESTIMATE." }
+        return
+    }
+    if c.edit { edit_key(mut v, mut c, k, today); return }
+    c.opened_at = v.revision
+    let shortcut = if k >= 'A' && k <= 'Z' { k + 32 } else { k }
+    match shortcut {
+        'q' => c.quit = true
+        '?' => c.help = !c.help
+        's' => begin_edit(mut c, "life ")
+        'p' => begin_edit(mut c, "profile ")
+        't' => begin_edit(mut c, "task ")
+        ':' => begin_edit(mut c, "")
+        'x' => {
+            let action = if v.minutes > 0 { "off" } else { "on" }
+            let _ = update_task(mut v, TableEdit { action: move action })
+        }
+        'c' => v.theme = if v.theme == "blood-red" { "passive-blue" } else { "blood-red" }
+        'g' => v.shape = if v.shape == "circle" { "square" } else { "circle" }
+        'm' => begin_edit(mut c, "milestone ")
+        'f' => v.display = "fit"
+        'i' => v.display = "image"
+        'd' => v.display = "text"
+        'a' => v.display = "all"
+        '+' | '-' => c.notice = "Age and estimate need a deliberate edit: press S, then enter life AGE ESTIMATE."
+        'l' => begin_edit(mut c, "l")
+        _ => {}
+    }
+}

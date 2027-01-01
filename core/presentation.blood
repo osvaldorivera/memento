@@ -1,0 +1,179 @@
+namespace memento
+
+// Draw and inspect only the active table. Saved profiles supply picker names,
+// never milestone dates or activity labels from a different table.
+@derive(std.Json)
+priv struct InspectionMark {
+    priv name: str
+    priv first: i32
+    priv last: i32
+}
+
+@derive(std.Json)
+priv struct InspectionContext {
+    priv lived: i32
+    priv total: i32
+    priv activities: Vec<Allocation>
+    priv marks: Vec<InspectionMark>
+}
+
+priv fn inspection_context(p: Profile) -> InspectionContext {
+    let lived = weeks(p.age)
+    let marks: Vec<InspectionMark> = []
+    for mark in p.milestones {
+        marks.push(InspectionMark {
+            name: mark.name.clone(),
+            first: mark.start_week,
+            last: mark.end_week
+        })
+    }
+    let visible = if p.minutes > 0 {
+        allocations(activities_for(p.activities, p.task, p.minutes), lived)
+    } else { Vec.new<Allocation>() }
+    InspectionContext {
+        lived,
+        total: weeks(p.span),
+        activities: move visible,
+        marks: move marks
+    }
+}
+
+@derive(std.Json)
+priv struct WeekDescription {
+    priv age: i32
+    priv week: i32
+    priv state: str
+    priv activity: str
+    priv milestones: str
+}
+
+priv fn describe_week(context: InspectionContext, index: i32) -> Option<WeekDescription> {
+    if index < 0 || index >= context.total { return .None }
+    let events: Vec<str> = []
+    for mark in context.marks {
+        if mark.first <= index && index <= mark.last { events.push(mark.name.clone()) }
+    }
+    let name = ""
+    if index < context.lived {
+        for item in context.activities {
+            if item.first <= index && index < item.end {
+                name = item.name.clone()
+                break
+            }
+        }
+    }
+    let state = match week_state(index, context.lived) {
+        0 => "Lived"
+        1 => "This week"
+        _ => "Estimated remaining"
+    }
+    .Some(WeekDescription {
+        age: year_at(index),
+        week: week_at(index),
+        state,
+        activity: move name,
+        milestones: std.text.join(events.slice(0, events.len()), ", ")
+    })
+}
+
+priv fn inspection_label(item: WeekDescription, lang: str) -> str {
+    let label = "${word(lang, "Age")} ${item.age} ${word(lang, "Week")} ${item.week}"
+    if !item.milestones.is_empty() {
+        label.push(", ${word(lang, "Milestones")} ${item.milestones}")
+    }
+    if !item.activity.is_empty() { label.push(", ${item.activity}") }
+    label.push(" ${word(lang, "Inspection only. Profile unchanged.")}")
+    label
+}
+
+priv fn desktop_summary(p: Profile, lang: str) -> str {
+    let parts: Vec<str> = [
+        "memento",
+        p.active_profile.clone(),
+        word(lang, "Age"),
+        "${p.age}",
+        word(lang, "ESTIMATE"),
+        "${p.span}",
+        word(lang, "years"),
+        word(lang, "WEEKS LIVED"),
+        "${weeks(p.age)}",
+        word(lang, "WEEKS LEFT"),
+        "${weeks(p.span) - weeks(p.age)}",
+        word(lang, "Estimate, not a prediction. Each dot is one week.")
+    ]
+    std.text.join(parts.slice(0, parts.len()), " ")
+}
+
+@derive(std.Json)
+priv struct DesktopPresentation {
+    priv age: i32
+    priv span: i32
+    priv minutes: i32
+    priv revision: i64
+    priv shape: str
+    priv theme: str
+    priv activeProfile: str
+    priv profiles: Vec<str>
+    priv total: i32
+    priv lived: i32
+    priv remaining: i32
+    priv ids: Vec<i32>
+    priv endpoints: Vec<i32>
+    priv inspection: str
+    priv summary: str
+}
+
+priv fn desktop_presentation(p: Profile, lang: str) -> DesktopPresentation {
+    let context = inspection_context(p)
+    let ids = Vec.filled<i32>(context.lived.to_u64(), 0)
+    for i in 0..context.activities.len() {
+        let item = context.activities[i]
+        for j in item.first.to_u64()..item.end.to_u64() { ids[j] = i.to_i32() + 1 }
+    }
+    let endpoints: Vec<i32> = []
+    for mark in context.marks {
+        endpoints.push(mark.first)
+        endpoints.push(mark.last)
+    }
+    let names: Vec<str> = []
+    for person in p.profiles { names.push(person.name.clone()) }
+    DesktopPresentation {
+        age: p.age,
+        span: p.span,
+        minutes: p.minutes,
+        revision: p.revision,
+        shape: p.shape.clone(),
+        theme: p.theme.clone(),
+        activeProfile: p.active_profile.clone(),
+        profiles: move names,
+        total: context.total,
+        lived: context.lived,
+        remaining: context.total - context.lived,
+        ids: move ids,
+        endpoints: move endpoints,
+        inspection: std.json.encode(context),
+        summary: desktop_summary(p, lang)
+    }
+}
+
+@export("mm_desktop_presentation")
+pub fn native_presentation(raw: [u8], locale: [u8], mut dest: [u8]) -> u32 {
+    if raw.len() > 1048576 || locale.len() != 2 { return 0 }
+    let .Some(p) = parse_profile(std.text.from_utf8_slice(raw) ?? "") else { return 0 }
+    let lang = std.text.from_utf8_slice(locale) ?? "en"
+    let encoded = std.json.encode(desktop_presentation(p, lang))
+    if dest.len() >= encoded.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}
+
+@export("mm_description")
+pub fn week_description(raw: [u8], index: i32, locale: [u8], mut dest: [u8]) -> u32 {
+    if raw.len() > 1048576 || locale.len() > 2 { return 0 }
+    let text = std.text.from_utf8_slice(raw) ?? ""
+    let .Some(context) = (try std.json.decode<InspectionContext>(text)).ok() else { return 0 }
+    let .Some(item) = describe_week(context, index) else { return 0 }
+    let output = if locale.len() == 0 { std.json.encode(item) }
+        else { inspection_label(item, std.text.from_utf8_slice(locale) ?? "en") }
+    if dest.len() >= output.len() { let _ = std.slice.copy_bytes(mut dest, output) }
+    output.len().to_u32()
+}

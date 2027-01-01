@@ -1,0 +1,75 @@
+namespace memento
+
+// Version one stores an eight-byte identifier followed by the KDF salt,
+// nonce and authenticated ciphertext. Keep all byte offsets in one schema.
+priv const TABLE_BYTES: i32 = 1048576
+priv const SALT_SIZE: i32 = 16
+priv const IV_SIZE: i32 = 12
+priv const TAG_SIZE: i32 = 16
+priv const HEADER_SIZE: i32 = 8 + SALT_SIZE + IV_SIZE
+priv const FILE_LIMIT: i32 = HEADER_SIZE + TABLE_BYTES + TAG_SIZE
+
+@derive(std.Json)
+priv struct VaultLayout {
+    priv magic: str
+    priv salt: i32
+    priv nonce: i32
+    priv payload: i32
+    priv ivBytes: i32
+    priv iterations: i32
+    priv version: i32
+    priv domain: str
+}
+
+priv fn vault_layout() -> VaultLayout {
+    VaultLayout {
+        magic: "memento1",
+        salt: 8,
+        nonce: 8 + SALT_SIZE,
+        payload: HEADER_SIZE,
+        ivBytes: IV_SIZE,
+        iterations: 600000,
+        version: 1,
+        domain: "memento.local.v1/"
+    }
+}
+
+@export("mm_vault_layout")
+pub fn web_vault_layout(mut dest: [u8]) -> u32 {
+    let encoded = std.json.encode(vault_layout())
+    if encoded.len() <= dest.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}
+
+// Only public metadata crosses the ABI. The browser retains the key,
+// local ciphertext, random number generation, and passphrase.
+@export("mm_record_valid")
+pub fn record_valid(version: f64, revision: f64, key_allowed: bool,
+    bits: i32, nonce: i32, ciphertext: f64) -> bool {
+    version == 1.0 && key_allowed && bits == 256
+        && revision > 0.0 && revision <= 281474976710656.0 && revision.floor() == revision
+        && nonce == IV_SIZE
+        && ciphertext > TAG_SIZE.to_f64()
+        && ciphertext <= (TABLE_BYTES + TAG_SIZE).to_f64()
+        && ciphertext.floor() == ciphertext
+}
+
+@export("mm_envelope_valid")
+pub fn envelope_valid(size: f64, identifier_matches: bool) -> bool {
+    identifier_matches && size > (HEADER_SIZE + TAG_SIZE).to_f64()
+        && size <= FILE_LIMIT.to_f64() && size.floor() == size
+}
+
+// Return an invalid revision on stale writes. A session uses monotonic
+// revisions. Persistent records use a 48-bit random value plus one.
+@export("mm_write_revision")
+pub fn write_revision(current: f64, expected: f64, random: f64, persistent: bool) -> f64 {
+    if current != expected || current < 0.0 || current.floor() != current { return -1.0 }
+    if !persistent {
+        if current >= 9007199254740989.0 { return -1.0 }
+        return current + 1.0
+    }
+    if random < 0.0 || random >= 281474976710656.0 || random.floor() != random { return -1.0 }
+    if random + 1.0 == current { return -1.0 }
+    random + 1.0
+}

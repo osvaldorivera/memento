@@ -1,0 +1,65 @@
+namespace memento
+
+/// Keep every week individually readable, even when the table packs years per row.
+priv fn packed_year(v: View, age: i32, elapsed: i32, color: bool) -> str {
+    let out = ""
+    for i in weeks(age)..weeks(age + 1) {
+        out.push(week_cell(v, i, color))
+    }
+    out
+}
+
+priv fn compact(v: View, width: i32, color: bool) -> str {
+    let across = std.num.max(1, (width - 5) / 55)
+    let out = heading(v, color, false)
+    let reset = if color { "\u{1b}[0m" } else { "" }
+    let elapsed = weeks(v.age)
+    for age in 0..v.span {
+        if age % across == 0 {
+            if age > 0 { out.push("$reset\n") }
+            if age < 100 { out.push(" ") }
+            if age < 10 { out.push(" ") }
+            out.push("$age  ")
+        }
+        out.push(packed_year(v, age, elapsed, color))
+        if (age + 1) % across != 0 { out.push(" ") }
+    }
+    out.push("$reset\n")
+    out
+}
+
+priv fn heading(v: View, color: bool, image: bool) -> str {
+    let elapsed = weeks(v.age)
+    let reset = if color { "\u{1b}[0m" } else { "" }
+    let accent = if color {
+        if v.theme == "passive-blue" { "\u{1b}[38;5;110m" } else { "\u{1b}[38;5;167m" }
+    } else { "" }
+    let gray = if color { "\u{1b}[38;5;245m" } else { "" }
+    let ink = if color { "\u{1b}[38;5;253m" } else { "" }
+    let past = "●"
+    let future = if image { "●" } else { "○" }
+    let out = "$accent⧖  memento$ink    ${v.profile_name} · ${word(v.lang, "Age")} ${v.age}    /    ${v.span} ${word(v.lang, "years")} · ${word(v.lang, "estimate, not a prediction")}$reset\n"
+    out.push("$accent$elapsed$ink ${word(v.lang, "weeks lived")}    ${weeks(v.span) - elapsed} ${word(v.lang, "left")}    ${decimal(percent(v.age, v.span))}% ${word(v.lang, "lived")}$reset\n")
+    if v.minutes > 0 {
+        out.push("$ink${task_legend(v, color)}$reset\n")
+    }
+    out.push("$accent$past$ink ${word(v.lang, "lived")}    ${cell(1, false, color, v.theme, v.shape)}$reset$ink ${word(v.lang, "now")}    $gray$future$ink ${word(v.lang, "remaining")}    ${word(v.lang, "1 mark = 1 week")}")
+    out.push("$reset")
+    out.push(milestone_summary(v, color))
+    out.push("\n")
+    out
+}
+
+/// The narrow fallback still emits one status symbol for every week.
+priv fn dense(v: View, width: i32, color: bool) -> str {
+    let total = weeks(v.span)
+    let out = ""
+    let col: i32 = 0
+    for i in 0..total {
+        if col >= width - 1 { out.push("\n"); col = 0 }
+        out.push(week_cell(v, i, color))
+        col += 1
+    }
+    out.push("\n")
+    out
+}

@@ -1,0 +1,146 @@
+namespace memento
+
+priv fn restore(fd: std.os.Fd, mode: std.sys.TtyMode) needs { std.sys.Tty, std.sys.Stdio } {
+    if (try std.sys.Tty.restore(fd, mode)).is_err() { std.sys.Stdio.eprintln("Could not restore input. Run stty sane.") }
+    if (try std.sys.Stdio.write_out("\u{1b}[0m\u{1b}[?25h\u{1b}[?1049l")).is_err() {
+        std.sys.Stdio.eprintln("Could not restore terminal display.")
+    }
+}
+
+priv fn live(mut v: View, color: bool, iterm: bool, dir: str, today: std.time.Date) needs { std.os.Libc, std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Fs } fails { std.sys.IoError } {
+    let poller = std.sys.Poll.open()?
+    defer { if (try std.sys.Poll.close(mut poller)).is_err() { std.sys.Stdio.eprintln("Could not close input poller.") } }
+    std.sys.Poll.register(mut poller, 0, std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+    let fd = std.os.from_raw(0)
+    defer { let _ = std.os.into_raw(move fd) }
+    let mode = std.sys.Tty.raw_mode(fd)?
+    defer restore(fd, mode)
+    let alternate = false
+    let keys = Controls {}
+    let events: Vec<std.sys.PollEvent> = []
+    let data = std.bytes.Bytes.new()
+    let width: i32 = 0
+    let height: i32 = 0
+    let dirty = true
+    let ticks: u64 = 0
+    while !keys.quit {
+        ticks += 1
+        if ticks % 7 == 0 {
+            if read_profile(dir) is .Some(p) {
+                if p.revision != v.revision {
+                    apply_profile(mut v, p)
+                    keys.notice = "Profile updated"
+                    dirty = true
+                } else if keys.notice == "Profile unavailable" {
+                    keys.notice = ""
+                    dirty = true
+                }
+            } else if keys.notice != "Profile unavailable" {
+                keys.notice = "Profile unavailable"
+                dirty = true
+            }
+        }
+        let size = (try std.sys.Tty.winsize(fd)).ok()
+        let w: i32 = if size is .Some(s) && s.cols > 0 { s.cols.to_i32() } else { 80 }
+        let h: i32 = if size is .Some(s) && s.rows > 0 { s.rows.to_i32() } else { 24 }
+        if dirty || width != w || height != h {
+            width = w
+            height = h
+            let body = render(v, keys, width, height, color, iterm)
+            // An alternate screen has no scrollback. When even the densest
+            // layout overflows, leave it so every week remains accessible.
+            let fits = body.lines().len() <= height.to_u64()
+            let screen = ""
+            if fits != alternate {
+                screen.push(if fits { "\u{1b}[?1049h" } else { "\u{1b}[?1049l" })
+                alternate = fits
+            }
+            screen.push(if fits { "\u{1b}[?25l\u{1b}[H\u{1b}[2J" } else { "\u{1b}[?25l\r\n" })
+            screen.push(body)
+            std.sys.Stdio.write_out(screen)?
+            dirty = false
+        }
+        events.clear()
+        let delay: u64 = if keys.escape > 0 { 40000000 } else { 90000000 }
+        if std.sys.Poll.wait(mut poller, mut events, .Some(delay))? == 0 {
+            if keys.escape > 0 { cancel(mut keys); dirty = true }
+            continue
+        }
+        data.clear()
+        if std.sys.Stdio.read_in(mut data)? == 0 { return }
+        let before = snapshot(v)
+        for byte in data.view_of() {
+            key(mut v, mut keys, byte, today)
+            if keys.quit { break }
+        }
+        if snapshot(v) != before && !persist(mut v, dir) {
+            let current = read_profile(dir) ?? before
+            apply_profile(mut v, current)
+            keys.notice = "Change not saved. Check settings and retry."
+        }
+        dirty = true
+    }
+}
+
+priv fn clipped(line: str, width: i32) -> str {
+    let out = ""
+    let used = 0u64
+    for c in line.chars() {
+        if c < 32 || (c >= 127 && c <= 159) { continue }
+        let ch = std.text.from_scalar(c)
+        used += std.text.str_width(ch)
+        if used >= width.to_u64() { break }
+        out.push(ch)
+    }
+    out
+}
+
+priv fn render(v: View, keys: Controls, width: i32, height: i32, color: bool, iterm: bool) -> str {
+    let out = ""
+    let cols: i32 = if width >= 118 { 104 } else if width >= 61 { 52 } else if width >= 33 { 26 } else { 13 }
+    let room = height - (if keys.help { 10 } else { 7 })
+    let graphics = color && (v.display == "image" || (iterm && v.display == "fit"))
+    let detailed = (v.display == "all" || v.display == "fit") && (weeks(v.span) + cols - 1) / cols + 2 <= room
+    let across = std.num.max(1, (width - 5) / 15)
+    let tight = width < 72 || (v.minutes > 0 && std.text.str_width(task_legend(v, false)) + 2 >= width.to_u64())
+    if graphics || tight || (!detailed && (v.span + across - 1) / across > room) {
+        if tight {
+            out.push(clipped("${word(v.lang, "Age")} ${v.age} · ${v.span} ${word(v.lang, "yrs")} · ${word(v.lang, "estimate, not a prediction")}", width))
+            out.push("\n")
+            out.push(clipped("${weeks(v.age)} ${word(v.lang, "lived")} · ${remaining(v.age, v.span)} ${word(v.lang, "left")} · ${decimal(percent(v.age,v.span))}%", width))
+            out.push("\n")
+            if v.minutes > 0 {
+                out.push(task_legend(v, color, width))
+                out.push("\n")
+            }
+        } else { out.push(heading(v, color, graphics)) }
+        if graphics { out.push(inline_image(v, width, room + 7)) } else { out.push(dense(v, width, color)) }
+    } else if detailed {
+        out.push(chart(v, cols, color))
+    } else {
+        out.push(compact(v, width, color))
+    }
+    if keys.help {
+        out.push(clipped(word(v.lang, "s deliberate age/estimate edit   p profile   t activity   g shape   m milestone"), width))
+        out.push("\n")
+        out.push(clipped(word(v.lang, "f auto   d dots   i image   a detail if it fits   : command"), width))
+        out.push("\n")
+        out.push(clipped(word(v.lang, "Esc cancel   Ctrl-U clear input   ? close help   q quit"), width))
+        out.push("\n")
+    }
+    let hint = if keys.edit {
+        if keys.input.len() >= 5 && (keys.input.to_str() ?? "").starts_with("task ") {
+            "Minutes/day and name · Enter apply · Esc cancel"
+        } else { "life AGE ESTIMATE · Enter apply · Esc cancel" }
+    } else if width >= 60 { "S Edit  T Task  C Theme  X Toggle  ? Help  Q Quit" }
+    else { "q Quit  ? Help  s Edit  t Task" }
+    if color { out.push("\u{1b}[38;5;222m") }
+    out.push(clipped(word(v.lang, if keys.notice.is_empty() { hint } else { keys.notice.clone() }), width))
+    out.push("\u{1b}[0m")
+    if keys.edit {
+        out.push("\n› ")
+        out.push(clipped(keys.input.to_str() ?? "", std.num.max(1, width - 2)))
+        out.push("\u{1b}[?25h")
+    }
+    out.replace("\n", "\r\n")
+}

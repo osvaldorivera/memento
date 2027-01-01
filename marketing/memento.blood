@@ -1,0 +1,173 @@
+/// memento social artwork and motion, authored and rendered with Bloodshot.
+/// Run the built film from the memento repository root.
+namespace bloodshot.memento
+
+priv const GRID: str = ".build/marketing-blood-render/grid.png"
+priv const DARK: ui.Color = ui.Color.srgb(18u8, 17u8, 21u8, 1.0)
+priv const PANEL: ui.Color = ui.Color.srgb(30u8, 24u8, 29u8, 1.0)
+priv const IVORY: ui.Color = ui.Color.srgb(244u8, 238u8, 232u8, 1.0)
+priv const ROSE: ui.Color = ui.Color.srgb(223u8, 129u8, 136u8, 1.0)
+priv const GOLD: ui.Color = ui.Color.srgb(215u8, 167u8, 102u8, 1.0)
+priv const MUTED: ui.Color = ui.Color.srgb(210u8, 200u8, 196u8, 1.0)
+
+// 104 columns by 40 rows, one mark per week of the fictional 80-year example.
+priv fn write_grid() needs { std.sys.Fs } fails { bloodshot.Error } {
+    let w = 1040u32
+    let h = 400u32
+    let pixels = Vec.filled<u8>((w * h * 4u32).to_u64(), 0u8)
+    for i in 0u32..4160u32 {
+        let x = (i % 104u32) * 10u32 + 5u32
+        let y = (i / 104u32) * 10u32 + 5u32
+        for dy in 0u32..9u32 {
+            for dx in 0u32..9u32 {
+                let xx = dx.to_i32() - 4
+                let yy = dy.to_i32() - 4
+                let distance = xx * xx + yy * yy
+                let draw = if i < 1820u32 { distance <= 10 }
+                    else if i == 1820u32 { distance <= 3 || (distance >= 10 && distance <= 18) }
+                    else { distance >= 5 && distance <= 10 }
+                if draw {
+                    let k = (((y + dy - 4u32) * w + x + dx - 4u32) * 4u32).to_u64()
+                    pixels[k] = if i == 1820u32 { 255u8 } else if i < 1820u32 { 219u8 } else { 143u8 }
+                    pixels[k + 1] = if i == 1820u32 { 64u8 } else if i < 1820u32 { 116u8 } else { 153u8 }
+                    pixels[k + 2] = if i == 1820u32 { 85u8 } else if i < 1820u32 { 124u8 } else { 170u8 }
+                    pixels[k + 3] = 255u8
+                }
+            }
+        }
+    }
+    let png = bloodshot.measure.encode_png_rgba(w, h, pixels.view_of())
+    try { std.sys.Fs.write(GRID, png)? } catch {
+        std.sys.IoError { .. } => fail bloodshot.err(bloodshot.ErrorKind.Io, "Could not write Blood-rendered grid")
+    }
+}
+
+priv fn label(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage,
+              key: str, words: str, x: f32, y: f32, size: f32, face: u8, ink: ui.Color) {
+    bloodshot.draw_text_spec(mut v, mut stage, key, words,
+        bloodshot.TextSpec { x, y, size_pt: size, face, ink })
+}
+
+@derive(Copy)
+pub struct Poster {}
+
+impl bloodshot.Painter for Poster {
+    fn draw(_rig: Poster, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let w = sample.vw_pt
+        let h = sample.vh_pt
+        let unit = std.num.min(w, h)
+        let landscape = w / h > 1.35
+        let tall = h / w > 1.5
+        let margin = w * if landscape { 0.065 } else { 0.09 }
+        let base = if tall { h * 0.14 } else { h * 0.07 }
+        let scene = sample.t_ns / bloodshot.sec(4.0)
+        let first = if scene == 1 { "Every dot" } else if scene == 2 { "Make this" }
+            else if scene == 3 { "No birthday." } else { "Your life," }
+        let second = if scene == 1 { "is a week." } else if scene == 2 { "week count." }
+            else if scene == 3 { "No account." } else { "in weeks." }
+        let eyebrow = if scene == 1 { "EVERY DOT MATTERS" } else if scene == 2 { "MAKE SPACE FOR WHAT MATTERS" }
+            else if scene == 3 { "PRIVATE BY DESIGN" } else { "A LITTLE PERSPECTIVE" }
+        let subtitle = if scene == 1 { "See the time behind you and the time ahead." }
+            else if scene == 2 { "A quieter way to see the bigger picture." }
+            else if scene == 3 { "A personal perspective, on your terms." }
+            else { "A gentle reminder to live with intention." }
+        let root = v.style(ui.Style { bg: .Some(DARK) })
+        v.stack("root", ui.Box { style: root, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            let _ = bloodshot.draw_panel_spec(mut v, "brand-mark",
+                ui.Rect.new(margin, base, unit * 0.006, unit * 0.03), bloodshot.PanelSpec { fill: GOLD })
+            label(mut v, mut stage, "brand", "memento", margin + unit * 0.022, base - unit * 0.005,
+                unit * 0.031, ui.FACE_MEDIUM, IVORY)
+            if scene >= 4 {
+                let app = scene == 4
+                label(mut v, mut stage, "showcase-label", if app { "THE LIFE-IN-WEEKS APP" } else { "A MOMENT TO REFLECT" },
+                    margin, h * 0.15, unit * 0.018, ui.FACE_SEMIBOLD, GOLD)
+                label(mut v, mut stage, "showcase-title", if app { "A life in view." } else { "Find your perspective." },
+                    margin, h * 0.20, unit * if app { 0.075 } else { 0.060 }, ui.FACE_REGULAR, IVORY)
+                label(mut v, mut stage, "showcase-subtitle", if app { "A little perspective, wherever you are." } else { "Pause. Look closer." },
+                    margin, h * 0.31, unit * 0.021, ui.FACE_REGULAR, MUTED)
+                if app {
+                    let width = std.num.min(w * 0.65, h * 0.46 * (1366.0 / 983.0))
+                    stage.image(2u32, ui.Rect.new((w - width) * 0.5, h * 0.37, width, width * (983.0 / 1366.0)), 1.0)
+                } else {
+                    let width = std.num.min(w * 0.36, h * 0.42 * (900.0 / 1200.0))
+                    stage.image(3u32, ui.Rect.new(w * 0.55, h * 0.37, width, width * (1200.0 / 900.0)), 1.0)
+                    stage.image(1u32, ui.Rect.new(margin, h * 0.47, w * 0.40, w * 0.40 * (400.0 / 1040.0)), 1.0)
+                }
+                label(mut v, mut stage, "showcase-url", "memento.observer", margin, h * 0.88,
+                    unit * 0.022, ui.FACE_SEMIBOLD, IVORY)
+                label(mut v, mut stage, "showcase-disclaimer", "An estimate, not a prediction.", margin,
+                    h * 0.88 + unit * 0.034, unit * 0.016, ui.FACE_REGULAR, MUTED)
+            } else {
+            let title_y = if landscape { h * 0.24 } else if tall { h * 0.21 } else { h * 0.19 }
+            label(mut v, mut stage, "eyebrow", eyebrow, margin, title_y - unit * 0.06,
+                unit * 0.017, ui.FACE_SEMIBOLD, GOLD)
+            label(mut v, mut stage, "first", first, margin, title_y,
+                unit * 0.09, ui.FACE_REGULAR, IVORY)
+            label(mut v, mut stage, "second", second, margin, title_y + unit * 0.105,
+                unit * 0.09, ui.FACE_REGULAR, ROSE)
+            label(mut v, mut stage, "subtitle", subtitle, margin, title_y + unit * 0.23,
+                unit * 0.020, ui.FACE_REGULAR, MUTED)
+            let bx = if landscape { w * 0.55 } else { margin }
+            let by = if landscape { h * 0.24 } else if tall { h * 0.48 } else { h * 0.47 }
+            let bw = if landscape { w * 0.39 } else { w - margin * 2.0 }
+            let bh = bw * (400.0 / 1040.0)
+            let _ = bloodshot.draw_panel_spec(mut v, "grid-background",
+                ui.Rect.new(bx - unit * 0.012, by - unit * 0.012, bw + unit * 0.024, bh + unit * 0.024),
+                bloodshot.PanelSpec { fill: PANEL, radius: unit * 0.012 })
+            stage.image(1u32, ui.Rect.new(bx, by, bw, bh), 1.0)
+            label(mut v, mut stage, "example", "EXAMPLE: AGE 35 / 80-YEAR ESTIMATE",
+                bx, by + bh + unit * 0.035, unit * 0.014, ui.FACE_SEMIBOLD, MUTED)
+            label(mut v, mut stage, "weeks", "1,820 WEEKS LIVED / 2,340 WEEKS LEFT",
+                bx, by + bh + unit * 0.063, unit * 0.014, ui.FACE_SEMIBOLD, IVORY)
+            let footer = if tall { h * 0.84 } else { h * 0.88 }
+            label(mut v, mut stage, "url", "memento.observer", margin, footer,
+                unit * 0.022, ui.FACE_SEMIBOLD, IVORY)
+            label(mut v, mut stage, "disclaimer", "An estimate, not a prediction.", margin,
+                footer + unit * 0.034, unit * 0.016, ui.FACE_REGULAR, MUTED)
+            }
+        }
+    }
+}
+
+priv fn scene() -> bloodshot.Scene<Poster> fails { bloodshot.Error } {
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Your life")
+    seq.seek(bloodshot.sec(4.0))
+    let _ = seq.beat("Every dot")
+    seq.seek(bloodshot.sec(8.0))
+    let _ = seq.beat("Make this week count")
+    seq.seek(bloodshot.sec(12.0))
+    let _ = seq.beat("Private by design")
+    seq.seek(bloodshot.sec(16.0))
+    let _ = seq.beat("App")
+    seq.seek(bloodshot.sec(20.0))
+    let _ = seq.beat("Hourglass")
+    seq.seek(bloodshot.sec(24.0))
+    bloodshot.Scene<Poster> {
+        title: "memento"
+        duration_ns: bloodshot.sec(24.0)
+        tl: seq.compile_timeline()?
+        spec: bloodshot.CanvasSpec { fps: bloodshot.Fps(30u32),
+            shutter_deg: bloodshot.ShutterDeg(0u16), ..bloodshot.CanvasSpec.hd1080p60() }
+        rig: Poster {}
+        audio: []
+        images: [
+            bloodshot.ImageSpec { slot: 1u32, path: GRID },
+            bloodshot.ImageSpec { slot: 2u32, path: "docs/media/app.png" },
+            bloodshot.ImageSpec { slot: 3u32, path: "hourglass/poster.jpg" }
+        ]
+        cuts: [bloodshot.sec(4.0), bloodshot.sec(8.0), bloodshot.sec(12.0),
+            bloodshot.sec(16.0), bloodshot.sec(20.0)]
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        try {
+            write_grid()?
+            bloodshot.run_cli(scene()?)
+        } catch {
+            e => { std.sys.Stdio.eprintln("memento marketing: ${e.detail}"); 1u8 }
+        }
+    }
+}

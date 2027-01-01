@@ -1,0 +1,73 @@
+namespace memento
+
+// One decision for previews, keyboard focus, and form submission. Message
+// identifiers refer to the five locale catalogs. No submitted text is HTML.
+@derive(std.Json)
+priv struct Feedback {
+    priv field: str = ""
+    priv message: str = ""
+    priv confirm: bool = false
+    priv first: i32 = -1
+    priv last: i32 = -1
+}
+
+priv fn problem(field: str, message: str) -> Feedback {
+    Feedback { field: field.clone(), message: message.clone() }
+}
+
+priv fn settings_feedback(result: str) -> Feedback {
+    match result {
+        "age" => problem("age", "vAgeMsg")
+        "span" => problem("span", "vSpanMsg")
+        "order" => problem("span", "vAgeRangeMsg")
+        "rebase" => problem("age", "ageMovesMilestone")
+        "bothChanged" => Feedback { confirm: true, message: "changesBoundary" }
+        "ageChanged" => Feedback { confirm: true, message: "changesElapsedWeeks" }
+        "spanChanged" => Feedback { confirm: true, message: "changesRemaining" }
+        _ => problem("age", "changeNotSavedSettings")
+    }
+}
+
+priv fn creation_feedback(result: str) -> Feedback {
+    match result {
+        "name" => problem("profileName", "useShortProfileName")
+        "duplicate" => problem("profileName", "chooseNameNotInUse")
+        "age" => problem("profileAge", "enterAge")
+        "span" => problem("profileSpan", "vSpanMsg")
+        "order" => problem("profileSpan", "chooseSpanAboveAge")
+        _ => problem("profileName", "changeNotSavedSettings")
+    }
+}
+
+priv fn milestone_feedback(edit: TableEdit, result: str) -> Feedback {
+    match result {
+        "name" => problem("milestoneName", "useShortNameControl")
+        "missing" => problem("milestoneStart", "startDateRequired")
+        "order" => problem("milestoneEnd", "dateOrder")
+        "duplicate" => problem("milestoneName", "uniqueMilestoneName")
+        "limit" => problem("milestoneName", "milestoneRemoveLimit")
+        _ => problem(if edit.end.is_empty() { "milestoneStart" } else { "milestoneEnd" },
+            if edit.action == "preview" { "dateOutsideActive" } else { "dateOutsideCurrent" })
+    }
+}
+
+priv fn activity_feedback(review: Review) -> Feedback {
+    match review.result {
+        "name" => problem("task", "vTaskName")
+        "minutes" => problem("minutes", "vTaskMin")
+        "duplicate" => problem("task", "alreadySaved")
+        "budget" => Feedback { field: "minutes", message: "dailyLimit", first: review.first }
+        "empty" => problem("minutes", "noElapsed")
+        _ => problem("task", "changeNotSavedSettings")
+    }
+}
+
+priv fn feedback(edit: TableEdit, review: Review) -> Feedback {
+    if review.result == "ok" { return Feedback { first: review.first, last: review.last } }
+    match edit.action {
+        "settings" => settings_feedback(review.result)
+        "create" => creation_feedback(review.result)
+        "milestone" | "preview" => milestone_feedback(edit, review.result)
+        _ => activity_feedback(review)
+    }
+}

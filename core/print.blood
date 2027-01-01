@@ -1,0 +1,82 @@
+namespace memento
+
+// Browser PNGs use the same coordinates as the interactive board. Export
+// only the visible legend. Neither profile names nor milestone dates belong
+// in the print plan. The host supplies glyphs and localized number formats.
+@derive(std.Json)
+priv struct PrintLabel {
+    priv key: str
+    priv color: str
+    priv font: str = "25px sans-serif"
+    priv x: f64 = 42.0
+    priv y: f64
+    priv width: f64
+    priv item: i32 = -1
+}
+
+@derive(std.Json)
+priv struct PrintPlan {
+    priv width: f64
+    priv height: f64
+    priv paper: str = "#18191c"
+    priv left: f64 = 100.0
+    priv top: f64
+    priv labels: Vec<PrintLabel>
+}
+
+@derive(std.Json, Copy)
+priv struct AgeTick {
+    priv age: i32
+    priv y: f64
+}
+
+priv fn age_ticks(span: i32, cols: i32, pitch: f64) -> Vec<AgeTick> {
+    let ticks: Vec<AgeTick> = []
+    let age: i32 = 0
+    while age < span {
+        ticks.push(AgeTick { age, y: y_at(weeks(age), cols) * pitch })
+        age += 10
+    }
+    ticks
+}
+
+priv fn print_plan(board_width: f64, board_height: f64, zoom: f64, ticks: Vec<AgeTick>,
+                   visible: i32, colors: Vec<str>) -> PrintPlan {
+    let width = (board_width * zoom).ceil() + 160.0
+    let text = width - 84.0
+    let columns = std.num.max(1i32, (text / 540.0).to_i32())
+    // Bound the bitmap even with 1,440 one-minute entries. The final line
+    // counts omitted legend labels. No week is ever omitted from the chart.
+    let shown = std.num.min(visible, columns * 12)
+    let lines = (shown + columns - 1) / columns + (if visible > shown { 1 } else { 0 })
+    let extra = 34.0 * std.num.max(0, lines - 1).to_f64()
+    let height = (board_height * zoom).ceil() + 330.0 + extra
+    let top = 210.0 + extra
+    let labels: Vec<PrintLabel> = [
+        PrintLabel { key: "title", color: "#efbf7b", font: "48px Georgia, serif", y: 68.0, width: text },
+        PrintLabel { key: "metrics", color: "#f5f1ed", y: 118.0, width: text }
+    ]
+    if visible == 0 {
+        labels.push(PrintLabel { key: "weeksPerYear", color: "#f5f1ed", y: 161.0, width: text })
+    }
+    let cell = text / columns.to_f64()
+    for i in 0..shown {
+        labels.push(PrintLabel { key: "activityLine", item: i,
+            color: colors[(4 + i % 6).to_u64()].clone(),
+            x: 42.0 + (i % columns).to_f64() * cell,
+            y: 161.0 + (i / columns).to_f64() * 34.0, width: cell - 18.0 })
+    }
+    if shown < visible {
+        labels.push(PrintLabel { key: "more", color: "#f5f1ed", item: visible - shown,
+            y: 161.0 + extra, width: text })
+    }
+    for tick in ticks {
+        labels.push(PrintLabel { key: "years", color: "#d3d1ce", font: "21px sans-serif",
+            item: tick.age, x: 20.0, y: top + 7.0 + tick.y * zoom, width: 75.0 })
+    }
+    labels.push(PrintLabel { key: "themeShade", color: "#d3d1ce", font: "21px sans-serif",
+        y: height - 64.0, width: text })
+    labels.push(PrintLabel { key: "caption", color: "#d3d1ce", font: "21px sans-serif",
+        y: height - 26.0, width: text })
+    PrintPlan { width, height, top, labels: move labels }
+}

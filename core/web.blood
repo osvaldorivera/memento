@@ -1,0 +1,193 @@
+namespace memento
+
+// WebAssembly boundary. Both front ends use the same plain Blood functions.
+
+@export("mm_validate")
+pub fn mm_validate(age: i32, span: i32) -> i32 { validate(age, span) }
+
+@export("mm_weeks")
+pub fn mm_weeks(years: i32) -> i32 { weeks(years) }
+
+@export("mm_remaining")
+pub fn mm_remaining(age: i32, span: i32) -> i32 { remaining(age, span) }
+
+@export("mm_percent")
+pub fn mm_percent(age: i32, span: i32) -> i32 { percent(age, span) }
+
+@export("mm_age")
+pub fn mm_age(index: i32) -> i32 { year_at(index) }
+
+@export("mm_week")
+pub fn mm_week(index: i32) -> i32 { week_at(index) }
+
+@export("mm_state")
+pub fn mm_state(index: i32, elapsed: i32) -> i32 { week_state(index, elapsed) }
+
+@export("mm_equivalent")
+pub fn mm_equivalent(count: i32, minutes: i32) -> i32 { equivalent(count, minutes) }
+
+@export("mm_marked")
+pub fn mm_marked(index: i32, minutes: i32, elapsed: i32) -> bool { marked(index, minutes, elapsed) }
+
+@export("mm_share")
+pub fn mm_share(minutes: i32) -> i32 { share(minutes) }
+
+@export("mm_columns")
+pub fn mm_columns(width: f64) -> i32 { columns(width) }
+
+@export("mm_decade")
+pub fn mm_decade(cols: i32) -> i32 { decade_rows(cols) }
+
+@export("mm_x")
+pub fn mm_x(i: i32, cols: i32) -> f64 { x_at(i, cols) }
+
+@export("mm_y")
+pub fn mm_y(i: i32, cols: i32) -> f64 { y_at(i, cols) }
+
+@export("mm_hit")
+pub fn mm_hit(x: f64, y: f64, cols: i32, total: i32) -> i32 { hit(x, y, cols, total) }
+
+@export("mm_step")
+pub fn mm_step(index: i32, delta: i32, total: i32) -> i32 { step(index, delta, total) }
+
+@export("mm_pulse")
+pub fn mm_pulse(x: f64, offset: f64, seconds: f64) -> f64 { pulse(x, offset, seconds) }
+
+/// Map an ISO date to the nearest week relative to `today` and the entered age.
+@export("mm_date_week")
+pub fn mm_date_week(event_raw: [u8], today_raw: [u8], age: i32) -> i32 {
+    let event_text = std.text.from_utf8_slice(event_raw) ?? ""
+    let today_text = std.text.from_utf8_slice(today_raw) ?? ""
+    let .Some(event) = (try std.time.parse_date(event_text)).ok() else { return -1 }
+    let .Some(today) = (try std.time.parse_date(today_text)).ok() else { return -1 }
+    milestone_week(event, today, age)
+}
+
+@export("mm_stream")
+pub fn mm_stream(x: f64, lane: f64, family: i32) -> f64 { stream(x, lane, family) }
+
+/// Apply the same schema, limits and active-table rules to the offline web app
+/// as to the native file. The browser owns storage and revision comparison.
+@export("mm_profile")
+pub fn web_profile(raw: [u8], mut dest: [u8]) -> u32 {
+    if raw.len() > 1048576 { return 0 }
+    let text = std.text.from_utf8_slice(raw) ?? ""
+    let .Some(profile) = parse_profile(text) else { return 0 }
+    let encoded = std.json.encode(with_active_saved(profile))
+    if encoded.len() > 1048576 { return 0 }
+    if dest.len() >= encoded.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}
+
+@export("mm_board_x_pitch")
+pub fn mm_board_x_pitch(width: f64, cols: i32) -> f64 { board_x_pitch(width, cols) }
+
+@export("mm_board_y_pitch")
+pub fn mm_board_y_pitch(width: f64, available: f64, cols: i32, total: i32, expanded: bool) -> f64 {
+    board_y_pitch(width, available, cols, total, expanded)
+}
+
+@export("mm_navigate_week")
+pub fn mm_navigate_week(index: i32, command: i32, cols: i32, total: i32, present: i32) -> i32 {
+    navigate_week(index, command, cols, total, present)
+}
+
+@export("mm_rebase_week")
+pub fn mm_rebase_week(index: i32, age: i32, next_age: i32) -> i32 {
+    rebase_week(index, age, next_age)
+}
+
+@export("mm_default_age")
+pub fn mm_default_age() -> i32 { DEFAULT_AGE }
+
+@export("mm_default_span")
+pub fn mm_default_span() -> i32 { DEFAULT_SPAN }
+
+/// New names entered in graphical forms keep their existing character rules.
+@export("mm_form_name")
+pub fn mm_form_name(raw: [u8]) -> bool {
+    form_name(std.text.from_utf8_slice(raw) ?? "")
+}
+
+priv fn form_name(name: str) -> bool {
+    if name.len() > 48 || !safe_label(name) { return false }
+    for c in name.chars() {
+        if c == 39 || c == 92 { return false }
+    }
+    true
+}
+
+// Browser display list. Each slot carries x, y, state, activity marker,
+// inner fill radius and opacity. Only the last two can change mid-animation.
+priv const DOT_FIELDS: u64 = 6
+
+@export("mm_board")
+pub fn mm_board(mut dots: [f64], age: i32, span: i32, minutes: i32, cols: i32, sx: f64, sy: f64) -> f64 {
+    if validate(age, span) != 0 || (cols != WEEKS && cols != WEEKS * 2) { return 0.0 }
+    let count = weeks(span)
+    if dots.len() != count.to_u64() * DOT_FIELDS { return 0.0 }
+    for i in 0..count {
+        let k = i.to_u64() * DOT_FIELDS
+        dots[k] = x_at(i, cols) * sx
+        dots[k + 1] = y_at(i, cols) * sy
+        dots[k + 2] = week_state(i, weeks(age)).to_f64()
+        let activity = marked(i, minutes, weeks(age))
+        dots[k + 3] = if activity { 1.0 } else { 0.0 }
+        // Read by the host when it builds the cached paths.
+        dots[k + 4] = palette_index(i, weeks(age), activity).to_f64()
+        dots[k + 5] = 0.0
+    }
+    std.num.min(sx, sy) * 0.326
+}
+
+// Negative means wait for the next animation frame. Cap catch-up after a stall.
+@export("mm_board_delta")
+pub fn board_delta(previous: f64, now: f64) -> f64 {
+    if previous == 0.0 { return 0.0 }
+    let elapsed = now - previous
+    if elapsed < 32.0 { return -1.0 }
+    std.num.min(elapsed, 100.0) / 1000.0
+}
+
+@export("mm_tooltip_left")
+pub fn tooltip_left(x: f64, width: f64, available: f64) -> f64 {
+    std.num.clamp(x - width / 2.0, 0.0, std.num.max(0.0, available - width))
+}
+
+@export("mm_tooltip_top")
+pub fn tooltip_top(y: f64, height: f64) -> f64 {
+    if y > height + 10.0 { y - height - 10.0 } else { y + 10.0 }
+}
+
+// Focus only brightens the inner fill.
+priv fn highlight_peak(x: f64, y: f64, state: f64, width: f64, height: f64, seconds: f64, focus: bool) -> f64 {
+    let peak = if state == 0.0 { pulse(x / width, y / height * 2.0 - 1.0, seconds) } else { 0.0 }
+    if focus { std.num.max(peak, 0.5 + 0.5 * (seconds * 2.2).sin()) } else { peak }
+}
+
+// Write only visible [x, y, radius, opacity] commands. The first two output
+// fields are the present ring glow and number of commands. The cached board
+// geometry and palette stay read-only between layouts.
+@export("mm_board_animation")
+pub fn board_animation(dots: [f64], width: f64, height: f64, radius: f64, seconds: f64,
+                       focus: i32, mut frame: [f64]) -> bool {
+    let count = dots.len() / DOT_FIELDS
+    if frame.len() != 2 + count * 4 || width <= 0.0 || height <= 0.0 { return false }
+    let written = 0u64
+    for i in 0..count {
+        let k = i * DOT_FIELDS
+        let x = dots[k]
+        let y = dots[k + 1]
+        let peak = highlight_peak(x, y, dots[k + 2], width, height, seconds, i.to_i32() == focus)
+        if peak <= 0.015 { continue }
+        let command = 2 + written * 4
+        frame[command] = x
+        frame[command + 1] = y
+        frame[command + 2] = radius * (0.12 + 0.76 * peak)
+        frame[command + 3] = 0.25 * peak
+        written += 1
+    }
+    frame[0] = 9.0 + 8.0 * pulse(0.5, 0.0, seconds)
+    frame[1] = written.to_f64()
+    true
+}

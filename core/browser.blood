@@ -1,0 +1,139 @@
+namespace memento
+
+// Values cross the boundary only on explicit input. Each edit is bound
+// to the revision at dialog open, including a confirmed settings change.
+@derive(std.Json)
+priv struct FormValues {
+    priv form: str
+    priv intent: str
+    priv revision: i64
+    priv age: i32 = -1
+    priv span: i32 = -1
+    priv theme: str = ""
+    priv shape: str = ""
+    priv profileName: str = ""
+    priv profileAge: i32 = -1
+    priv profileSpan: i32 = -1
+    priv milestoneName: str = ""
+    priv milestoneStart: str = ""
+    priv milestoneEnd: str = ""
+    priv today: str = ""
+    priv task: str = ""
+    priv minutes: i32 = -1
+    priv original: str = ""
+}
+
+@derive(std.Json)
+priv struct FormResponse {
+    priv dialog: str
+    priv operation: str
+    priv review: Feedback
+    priv edit: TableEdit
+}
+
+priv fn settings_command(fields: FormValues) -> TableEdit {
+    TableEdit {
+        action: "settings",
+        revision: fields.revision,
+        age: fields.age,
+        span: fields.span,
+        theme: fields.theme.clone(),
+        shape: fields.shape.clone()
+    }
+}
+
+priv fn profile_command(fields: FormValues) -> TableEdit {
+    TableEdit {
+        action: "create",
+        revision: fields.revision,
+        name: fields.profileName.trim().clone(),
+        age: fields.profileAge,
+        span: fields.profileSpan
+    }
+}
+
+priv fn milestone_command(fields: FormValues) -> TableEdit {
+    TableEdit {
+        action: if fields.intent == "preview" { "preview" } else { "milestone" },
+        revision: fields.revision,
+        name: fields.milestoneName.trim().clone(),
+        start: fields.milestoneStart.clone(),
+        end: fields.milestoneEnd.clone(),
+        today: fields.today.clone()
+    }
+}
+
+priv fn activity_command(fields: FormValues) -> TableEdit {
+    TableEdit {
+        action: if fields.original.is_empty() { "add" } else { "activity" },
+        revision: fields.revision,
+        original: fields.original.clone(),
+        name: fields.task.trim().clone(),
+        minutes: fields.minutes
+    }
+}
+
+priv fn browser_form(v: View, fields: FormValues) -> Option<FormResponse> {
+    let preview = fields.intent == "preview"
+    if !preview && fields.intent != "submit" { return .None }
+    let edit = match fields.form {
+        "lifeForm" => settings_command(fields)
+        "profileForm" => profile_command(fields)
+        "milestoneForm" => milestone_command(fields)
+        "taskForm" => activity_command(fields)
+        _ => { return .None }
+    }
+    let dialog = match edit.action {
+        "settings" => "settings"
+        "create" => "profilesDialog"
+        "milestone" | "preview" => "milestones"
+        _ => "tasks"
+    }
+    let result = match edit.action {
+        "settings" => review_settings(v, edit)
+        "create" => review_creation(v, edit)
+        "activity" | "add" => review_task(v, edit)
+        _ => review_milestone(v, edit)
+    }
+    let review = feedback(edit, result)
+    let operation = if preview {
+        if edit.action == "preview" {
+            if edit.start.is_empty() { "clear" }
+            else if edit.end.is_empty() { "dateBracket" }
+            else { "rangeBracket" }
+        } else if edit.action == "activity" || edit.action == "add" {
+            if edit.name.is_empty() || fields.minutes == -1 { "clear" } else { "livedPreview" }
+        } else { return .None }
+    } else if !review.field.is_empty() { "invalid" }
+    else if review.confirm { "confirm" }
+    else { "save" }
+    .Some(FormResponse { dialog, operation, review: move review, edit: move edit })
+}
+
+@export("mm_form_event")
+pub fn form_event(raw: [u8], event: [u8], mut dest: [u8]) -> u32 {
+    if raw.len() > 1048576 || event.len() > 4096 { return 0 }
+    let .Some(profile) = parse_profile(std.text.from_utf8_slice(raw) ?? "") else { return 0 }
+    let text = std.text.from_utf8_slice(event) ?? ""
+    let .Some(fields) = (try std.json.decode<FormValues>(text)).ok() else { return 0 }
+    let view = View {}
+    apply_profile(mut view, profile)
+    let .Some(response) = browser_form(view, fields) else { return 0 }
+    let encoded = std.json.encode(response)
+    if encoded.len() <= dest.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}
+
+// Transfer checks need lengths and equality only. Secrets stay in Web Crypto.
+@export("mm_transfer_policy")
+pub fn transfer_policy(mode: i32, trimmed: i32, length: i32, same: bool, size: f64) -> i32 {
+    transfer_issue(mode, trimmed, length, same, size)
+}
+
+priv fn transfer_issue(mode: i32, trimmed: i32, length: i32, same: bool, size: f64) -> i32 {
+    let importing = mode == 1
+    if trimmed < 12 || length > 1024 { return 1 }
+    if !importing && !same { return 2 }
+    if importing && (size < 0.0 || size > FILE_LIMIT.to_f64()) { return 3 }
+    0
+}

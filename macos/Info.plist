@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>CFBundleLocalizations</key><array><string>en</string><string>es</string><string>fr</string><string>pt</string><string>ja</string></array>
+  <key>CFBundleName</key><string>memento</string>
+  <key>CFBundleIdentifier</key><string>com.ozcorp.memento</string>
+  <key>CFBundleExecutable</key><string>memento</string>
+  <key>CFBundleIconFile</key><string>memento.icns</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>7</string>
+  <key>CFBundleShortVersionString</key><string>0.6.0</string>
+  <key>LSMinimumSystemVersion</key><string>15.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict></plist>

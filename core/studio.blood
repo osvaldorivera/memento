@@ -1,0 +1,114 @@
+namespace memento
+
+// The first 21 entries are the sand model's display list. Viewer state follows
+// it so separate canvases never share a clock, orientation or rendering budget.
+priv const FLIP_TIME: u64 = 21
+priv const PAUSED: u64 = 22
+priv const BUDGET: u64 = 23
+priv const SLOW: u64 = 24
+priv const CHARGE: u64 = 25
+priv const HERO: u64 = 26
+priv const STUDIO_LEN: u64 = 38
+
+@export("mm_studio_len")
+pub fn studio_len() -> u32 { STUDIO_LEN.to_u32() }
+
+priv fn reset_glass(mut frame: [f64]) {
+    for i in 0..21 { frame[i] = 0.0 }
+    frame[0] = 1.0
+    frame[1] = 1.0
+    frame[7] = 1.0
+    frame[11] = 1.0
+    frame[15] = 1.0
+    frame[FLIP_TIME] = -1.0
+}
+
+@export("mm_studio_init")
+pub fn studio_init(mut frame: [f64], hero: i32, reduced: bool) {
+    if frame.len() < STUDIO_LEN { return }
+    for i in 27..STUDIO_LEN { frame[i] = 0.0 }
+    reset_glass(mut frame)
+    frame[PAUSED] = if reduced { 1.0 } else { 0.0 }
+    frame[CAPTURE] = -1.0
+    frame[REDUCED] = frame[PAUSED]
+    frame[BUDGET] = if hero == 1 { 960000.0 } else { 390000.0 }
+    frame[SLOW] = 0.0
+    frame[CHARGE] = mm_charge()
+    frame[HERO] = if hero == 1 { 1.0 } else { 0.0 }
+}
+
+// Controls: reset, toggle play, reduce motion, flip, instant flip,
+// keyboard rotation, pointer rotation, pointer roll, resume rendering.
+priv fn studio_input(mut frame: [f64], action: i32, x: f64, y: f64, bank: f64) {
+    if frame.len() < STUDIO_LEN { return }
+    match action {
+        0 => reset_glass(mut frame)
+        1 | 2 => {
+            frame[PAUSED] = if action == 2 { 1.0 } else { 1.0 - frame[PAUSED] }
+            frame[FLIP_TIME] = -1.0
+        }
+        3 | 4 => {
+            if frame[FLIP_TIME] >= 0.0 { return }
+            if action == 4 || frame[PAUSED] == 1.0 {
+                model_mm_rotate(mut frame, 0, 3, model_mm_flip(0.86))
+            } else { frame[FLIP_TIME] = 0.0 }
+        }
+        5 | 6 | 7 => {
+            frame[FLIP_TIME] = -1.0
+            if action == 7 {
+                model_mm_rotate(mut frame, 0, 3, (x - y) * 0.012)
+            } else {
+                let factor = if action == 5 { 0.13 } else { 0.012 }
+                model_mm_rotate(mut frame, 0, 6, x * factor)
+                model_mm_rotate(mut frame, 3, 6, y * factor)
+                model_mm_rotate(mut frame, 0, 3, bank * factor)
+            }
+        }
+        8 => { frame[SLOW] = 0.0 }
+        _ => {}
+    }
+}
+
+// Result: -1 switch to still, 0 defer, 1 draw, 2 resize then draw.
+// delta_ms is negative on a fresh schedule, including visibility changes.
+@export("mm_studio_tick")
+pub fn studio_tick(mut frame: [f64], delta_ms: f64, surface: i32, dragging: bool) -> i32 {
+    if frame.len() < STUDIO_LEN { return -1 }
+    let paused = frame[PAUSED] == 1.0
+    let result: i32 = 1
+    if !paused {
+        if delta_ms >= 0.0 && delta_ms < 15.0 { return 0 }
+        if delta_ms > 50.0 { frame[SLOW] += 1.0 }
+        else { frame[SLOW] = std.num.max(0.0, frame[SLOW] - 1.0) }
+        if frame[SLOW] >= 8.0 {
+            let pixels = if surface == 1 { std.num.min(frame[BUDGET], 87000.0) } else { frame[BUDGET] }
+            if pixels <= 52000.0 && delta_ms > 83.0 { return -1 }
+            frame[BUDGET] = std.num.max(52000.0, (pixels * 0.62 + 0.5).floor())
+            frame[SLOW] = 0.0
+            result = 2
+        }
+    }
+    let dt = std.num.clamp(delta_ms / 1000.0, 0.0, 0.1)
+    let turn = frame[FLIP_TIME]
+    if turn >= 0.0 {
+        let next = std.num.min(0.86, turn + dt)
+        model_mm_rotate(mut frame, 0, 3, model_mm_flip(next) - model_mm_flip(turn))
+        frame[FLIP_TIME] = if next >= 0.86 { -1.0 } else { next }
+    }
+    let mode = if paused { 0 } else if dragging || frame[FLIP_TIME] >= 0.0 { 1 } else { 2 }
+    let total = frame[CHARGE]
+    let roll = frame[HERO] * 11.0 * 3.141592653589793 / 180.0
+    if mm_sand_frame(mut frame, total, roll, dt, mode) { frame[FLIP_TIME] = 0.0 }
+    result
+}
+
+@export("mm_studio_scale")
+pub fn studio_scale(frame: [f64], width: f64, height: f64, density: f64, surface: i32, dragging: bool) -> f64 {
+    if frame.len() < STUDIO_LEN || width <= 0.0 || height <= 0.0 { return 0.0 }
+    let budget = frame[BUDGET]
+    let pixels = if surface == 1 { std.num.min(budget, 87000.0) }
+        else if frame[PAUSED] == 1.0 && !dragging {
+            std.num.min(if frame[HERO] == 1.0 { 2380000.0 } else { 1000000.0 }, budget * 3.0)
+        } else { budget }
+    std.num.min(std.num.max(1.5, density), (pixels / (width * height)).sqrt())
+}

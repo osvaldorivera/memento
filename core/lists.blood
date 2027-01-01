@@ -1,0 +1,169 @@
+namespace memento
+
+// List commands contain text and translation keys only. The host creates
+// elements and binds callbacks without interpreting user names as markup.
+@derive(std.Json)
+priv struct RowButton {
+    priv action: str
+    priv caption: str
+    priv accessible: str
+    priv disabled: bool = false
+}
+
+@derive(std.Json)
+priv struct ListRow {
+    priv name: str
+    priv detail: str
+    priv numbers: Vec<i32> = []
+    priv buttons: Vec<RowButton> = []
+    priv swatch: i32 = -1
+}
+
+@derive(std.Json)
+priv struct ListPlan {
+    priv list: str
+    priv dialog: str
+    priv rows: Vec<ListRow>
+    priv empty: str = ""
+    priv query: str = ""
+    priv toggle: str = ""
+    priv toggleLabel: str = ""
+}
+
+priv fn profile_list(rows: Vec<ProfileRow>, query: str) -> ListPlan {
+    let filter = query.trim()
+    let plan = ListPlan {
+        list: "profilesList",
+        dialog: "profilesDialog",
+        rows: [],
+        empty: if filter.is_empty() { "No profiles yet." } else { "noProfileMatch" },
+        query: filter.clone()
+    }
+    for item in matching_rows(rows, filter) {
+        let button = RowButton {
+            action: "select",
+            caption: if item.current { "Current" } else { "Use profile" },
+            accessible: if item.current { "Current profile" } else { "useProfile" },
+            disabled: item.current
+        }
+        plan.rows.push(ListRow {
+            name: item.name.clone(),
+            detail: "profileMeta",
+            numbers: [item.age, item.span, item.marks.to_i32()],
+            buttons: [move button]
+        })
+    }
+    plan
+}
+
+priv fn removal(action: str, caption: str) -> RowButton {
+    RowButton {
+        action: action.clone(),
+        caption: caption.clone(),
+        accessible: "removeFor"
+    }
+}
+
+priv fn milestone_list(marks: Vec<Milestone>) -> ListPlan {
+    let plan = ListPlan {
+        list: "milestoneList",
+        dialog: "milestones",
+        rows: [],
+        empty: "No milestones saved."
+    }
+    for mark in marks {
+        plan.rows.push(ListRow {
+            name: mark.name.clone(),
+            detail: "milestoneRow",
+            numbers: [mark.start_week + 1, mark.end_week + 1],
+            buttons: [removal("remove", "Remove")]
+        })
+    }
+    plan
+}
+
+priv fn activity_list(items: Vec<Allocation>, visible: bool) -> ListPlan {
+    let plan = ListPlan {
+        list: "savedTasks",
+        dialog: "tasks",
+        rows: [],
+        toggle: if items.is_empty() { "" } else if visible { "off" } else { "on" },
+        toggleLabel: if visible { "hideStack" } else { "showStack" }
+    }
+    for item in items {
+        let index = plan.rows.len().to_i32()
+        plan.rows.push(ListRow {
+            name: item.name.clone(),
+            detail: "taskDetail",
+            numbers: [item.minutes, item.end - item.first],
+            swatch: index,
+            buttons: [
+                RowButton { action: "edit", caption: "editActivity", accessible: "editActivity" },
+                removal("untask", "×")
+            ]
+        })
+    }
+    plan
+}
+
+@derive(std.Json)
+priv struct ActivityDraft {
+    priv original: str
+    priv name: str
+    priv minutes: i32
+    priv label: str
+    priv cancel: bool
+    priv suggested: bool
+}
+
+priv fn activity_draft(items: Vec<Allocation>, name: str, minutes: i32) -> ActivityDraft {
+    for item in items {
+        if item.name == name {
+            return ActivityDraft {
+                original: item.name.clone(),
+                name: item.name.clone(),
+                minutes: item.minutes,
+                label: "saveActivity",
+                cancel: true,
+                suggested: false
+            }
+        }
+    }
+    let suggested = items.is_empty() && name.is_empty()
+    ActivityDraft {
+        original: "",
+        name: if suggested { "Sleep" } else { name.clone() },
+        minutes: if suggested { 480 } else { minutes },
+        label: "addActivity",
+        cancel: false,
+        suggested
+    }
+}
+
+@export("mm_list")
+pub fn web_list(raw: [u8], kind: i32, visible: bool, mut dest: [u8]) -> u32 {
+    if raw.len() > 1048576 { return 0 }
+    let text = std.text.from_utf8_slice(raw) ?? ""
+    let plan = if kind == 1 {
+        let .Some(marks) = (try std.json.decode<Vec<Milestone>>(text)).ok() else { return 0 }
+        milestone_list(marks)
+    } else if kind == 2 {
+        let .Some(items) = (try std.json.decode<Vec<Allocation>>(text)).ok() else { return 0 }
+        activity_list(items, visible)
+    } else { return 0 }
+    let encoded = std.json.encode(plan)
+    if encoded.len() <= dest.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}
+
+@export("mm_draft")
+pub fn web_draft(raw: [u8], preset: [u8], minutes: i32, mut dest: [u8]) -> u32 {
+    if raw.len() > 1048576 || preset.len() > 4096 { return 0 }
+    let text = std.text.from_utf8_slice(raw) ?? ""
+    let .Some(items) = (try std.json.decode<Vec<Allocation>>(text)).ok() else { return 0 }
+    let label = std.text.from_utf8_slice(preset) ?? ""
+    let .Some(name) = (try std.json.decode<str>(label)).ok() else { return 0 }
+    let encoded = std.json.encode(activity_draft(items, name, minutes))
+    if encoded.len() <= dest.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}

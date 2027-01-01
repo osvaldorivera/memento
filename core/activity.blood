@@ -1,0 +1,62 @@
+namespace memento
+
+/// Equivalent full weeks, rounded once at the end of a period.
+pub fn equivalent(count: i32, minutes: i32) -> i32 {
+    (count * std.num.clamp(minutes, 0, 1440) + 720) / 1440
+}
+
+/// Activity equivalents occupy a prefix of elapsed time only.
+pub fn marked(index: i32, minutes: i32, elapsed: i32) -> bool {
+    index >= 0 && index < equivalent(elapsed, minutes)
+}
+
+pub fn share(minutes: i32) -> i32 { equivalent(1000, minutes) }
+
+/// Printable label, also safe at the start of a spreadsheet field.
+priv fn safe_label(label: str) -> bool {
+    if label.is_empty() || label.len() > 80 || label.trim() != label { return false }
+    if label.starts_with("=") || label.starts_with("+") || label.starts_with("-") || label.starts_with("@") { return false }
+    for c in label.chars() {
+        if c < 32 || (c >= 127 && c <= 159) || c == 34 { return false }
+    }
+    true
+}
+
+@export("mm_label")
+pub fn valid_label(raw: [u8]) -> bool {
+    let label = std.text.from_utf8_slice(raw) ?? ""
+    safe_label(label)
+}
+
+priv const CSV_HEADER: str = "week,age,week_in_year,status,activity,minutes_per_day,equivalent_unit\n"
+
+priv fn csv(age: i32, span: i32, minutes: i32, label: str, items: Vec<Activity> = []) -> str {
+    let out = CSV_HEADER.clone()
+    let elapsed = weeks(age)
+    for i in 0..weeks(span) {
+        let state = match week_state(i, elapsed) {
+            0 => "lived"
+            1 => "current"
+            _ => "estimated"
+        }
+        let id = activity_id(items, minutes, elapsed, i)
+        let unit: i32 = if id > 0 { 1 } else { 0 }
+        out.push("${i + 1},${year_at(i)},${week_at(i)},$state,\"")
+        if id == 0 { out.push("None") }
+        else if items.is_empty() { out.push(label) }
+        else { out.push(items[(id - 1).to_u64()].name) }
+        let duration = if id == 0 { 0 } else if items.is_empty() { minutes } else { items[(id - 1).to_u64()].minutes }
+        out.push("\",$duration,$unit\n")
+    }
+    out
+}
+
+/// The browser provides a scratch buffer. Return required size on a short write.
+@export("mm_csv")
+pub fn export_csv(age: i32, span: i32, minutes: i32, raw: [u8], mut dest: [u8]) -> u32 {
+    let label = std.text.from_utf8_slice(raw) ?? ""
+    if validate(age, span) != 0 || minutes < 0 || minutes > 1440 || !safe_label(label) { return 0 }
+    let data = csv(age, span, minutes, label)
+    if dest.len() >= data.len() { let _ = std.slice.copy_bytes(mut dest, data) }
+    data.len().to_u32()
+}

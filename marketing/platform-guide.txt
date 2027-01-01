@@ -1,0 +1,28 @@
+MEMENTO BLOODSHOT MARKETING KIT
+
+Thirteen stills and three silent, 12-second videos in vertical, square and
+landscape formats. All compositions, text, grid pixels and video frames are
+rendered by the Blood-authored memento film using Bloodshot. Existing memento
+app and hourglass images are used as source artwork in the two showcase cards.
+The film's complete 4,160-week grid is generated in Blood from a fictional
+age-35 / 80-year example. The estimate is not a prediction.
+
+Videos use hard cuts between distinct headlines, preventing text collisions.
+Bloodshot uses FFmpeg for the initial video encoding; FFmpeg then encodes the
+deliverable H.264 and a silent AAC track. No JavaScript is used.
+
+Google Business Profile artwork is a 720 x 720 PNG. Confirm current platform
+requirements, interface overlays and crops before posting; this kit is not an
+upload or a guarantee of acceptance.
+
+Use this Bloodshot kit rather than the deprecated JavaScript marketing
+generator or its historical exports.
+
+To regenerate, run from the memento repository:
+  sh marketing/generate.sh /absolute/path/to/bloodshot
+
+Requires Bloodshot's pinned compiler and packages, macOS FFmpeg with libx264
+and AudioToolbox AAC, and the repository's docs/media/app.png and
+hourglass/poster.jpg. The generator refuses to overwrite a different Bloodshot
+film or existing output and scratch directories. If interrupted, inspect the
+partial output and scratch directories before removing them and retrying.

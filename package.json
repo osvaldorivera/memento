@@ -1,0 +1,21 @@
+{
+  "name": "memento",
+  "private": true,
+  "license": "MIT",
+  "engines": {"node": "^24.15.0 || >=26.0.0"},
+  "scripts": {
+    "check": "node build.mjs check",
+    "build": "node build.mjs",
+    "prepare-release": "node scripts/prepare-release.mjs",
+    "test": "node tests/verify.mjs",
+    "test:web": "node tests/web-browser.cjs",
+    "release": "node release.mjs"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "1.2.1",
+    "esbuild": "0.28.2",
+    "jsdom": "31.3.0",
+    "playwright-core": "1.66.1",
+    "three": "0.188.0"
+  }
+}

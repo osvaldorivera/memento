@@ -1,0 +1,88 @@
+namespace memento
+
+priv const LIGHT_BLUE: u64 = 34
+priv const DEVICE_FAILURE: u64 = 35
+priv const SAVE_PENDING: u64 = 36
+priv const SAVE_FAILED: u64 = 37
+
+@derive(std.Json)
+priv struct StudioControls {
+    priv play: str
+    priv action: str
+    priv description: str
+    priv turning: bool
+    priv enabled: bool
+    priv mode: str
+    priv toggle: str
+    priv lighting: str
+    priv switch_light: str
+    priv hint: str
+    priv reason: str
+    priv notice: str
+}
+
+priv fn studio_failure(code: i32) -> str {
+    match code {
+        1 => "The graphics connection was lost. Try 3D again when ready."
+        2 => "Still view for smoother performance on this device."
+        3 => "Still view. This device could not start accelerated WebGL 2."
+        _ => ""
+    }
+}
+
+priv fn studio_controls(frame: [f64]) -> StudioControls {
+    let enabled = frame[ENABLED] == 1.0
+    let paused = frame[PAUSED] == 1.0
+    let blue = frame[LIGHT_BLUE] == 1.0
+    let reason = studio_failure(frame[DEVICE_FAILURE].to_i32())
+    let hint = if enabled {
+        "Drag or use arrows to turn · Shift-drag or Q/E to roll · F to flip · Space to pause"
+    } else if reason.is_empty() {
+        "Still view. Turn on 3D to explore the glass."
+    } else { reason.clone() }
+    StudioControls {
+        play: if paused { "Play" } else { "Pause" },
+        action: if paused { "play" } else { "pause" },
+        description: if paused { "Play hourglass" } else { "Pause hourglass" },
+        turning: frame[FLIP_TIME] >= 0.0,
+        enabled,
+        mode: if enabled { "3D on" } else { "3D off" },
+        toggle: if enabled { "Turn off 3D" } else { "Turn on 3D" },
+        lighting: if blue { "Blue studio" } else { "Amber studio" },
+        switch_light: if blue { "Blue studio · Switch to amber" } else { "Amber studio · Switch to blue" },
+        hint,
+        reason,
+        notice: if frame[SAVE_FAILED] == 1.0 { "This preference could not be saved." } else { "" }
+    }
+}
+
+@export("mm_studio_controls")
+pub fn web_studio_controls(frame: [f64], mut dest: [u8]) -> u32 {
+    if frame.len() != STUDIO_LEN { return 0 }
+    let encoded = std.json.encode(studio_controls(frame))
+    if dest.len() >= encoded.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}
+
+// Persist an explicit enable only after a successful draw. A failed WebGL
+// allocation must not make the next launch retry a user's failed opt-in.
+priv fn studio_enable(mut frame: [f64], enabled: bool, failure: f64, explicit: bool) {
+    frame[ENABLED] = if enabled { 1.0 } else { 0.0 }
+    frame[DEVICE_FAILURE] = if enabled { 0.0 } else { failure }
+    frame[SAVE_PENDING] = if enabled && explicit { 1.0 } else { 0.0 }
+    if explicit { frame[SAVE_FAILED] = 0.0 }
+    frame[CAPTURE] = -1.0
+    if enabled { studio_input(mut frame, 8, 0.0, 0.0, 0.0) }
+}
+
+@export("mm_studio_painted")
+pub fn studio_painted(mut frame: [f64]) -> bool {
+    if frame.len() != STUDIO_LEN || frame[ENABLED] != 1.0 || frame[SAVE_PENDING] != 1.0 { return false }
+    frame[SAVE_PENDING] = 0.0
+    true
+}
+
+@export("mm_device_limit")
+pub fn device_limit(save_data: bool, memory: f64, cores: f64) -> bool {
+    save_data || (memory > 0.0 && memory <= 2.0) || (cores > 0.0 && cores <= 2.0)
+}

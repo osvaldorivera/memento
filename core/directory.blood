@@ -1,0 +1,71 @@
+namespace memento
+
+// Only summary fields belong in the profile picker. A legacy store with no
+// saved list must still show the active table exactly once.
+@derive(std.Json)
+priv struct ProfileRow {
+    priv name: str
+    priv age: i32
+    priv span: i32
+    priv marks: u64
+    priv current: bool
+}
+
+priv fn profile_rows(profile: Profile) -> Vec<ProfileRow> {
+    let rows: Vec<ProfileRow> = []
+    let normalized = with_active_saved(profile)
+    for item in normalized.profiles {
+        rows.push(ProfileRow { name: item.name.clone(), age: item.age, span: item.span,
+            marks: item.milestones.len(), current: item.name == normalized.active_profile })
+    }
+    rows
+}
+
+priv fn matching_rows(rows: Vec<ProfileRow>, query: str) -> Vec<ProfileRow> {
+    let needle = std.text.lower(query.trim())
+    let matches: Vec<ProfileRow> = []
+    for row in rows {
+        if needle.is_empty() || std.text.lower(row.name).contains(needle) { matches.push(row.clone()) }
+    }
+    matches
+}
+
+@export("mm_directory")
+pub fn web_directory(raw: [u8], mut dest: [u8]) -> u32 {
+    if raw.len() > 1048576 { return 0 }
+    let .Some(profile) = parse_profile(std.text.from_utf8_slice(raw) ?? "") else { return 0 }
+    let encoded = std.json.encode(profile_rows(profile))
+    if dest.len() >= encoded.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}
+
+// Search only the summary list. A keystroke never reparses the full store.
+@export("mm_search")
+pub fn web_search(raw: [u8], query: [u8], mut dest: [u8]) -> u32 {
+    if raw.len() > 1048576 || query.len() > 4096 { return 0 }
+    let .Some(rows) = (try std.json.decode<Vec<ProfileRow>>(std.text.from_utf8_slice(raw) ?? "")).ok() else { return 0 }
+    let .Some(text) = (try std.json.decode<str>(std.text.from_utf8_slice(query) ?? "")).ok() else { return 0 }
+    let encoded = std.json.encode(profile_list(rows, text))
+    if dest.len() >= encoded.len() { let _ = std.slice.copy_bytes(mut dest, encoded) }
+    encoded.len().to_u32()
+}
+
+priv fn review_creation(v: View, edit: TableEdit) -> Review {
+    if !form_name(edit.name) { return Review { result: "name" } }
+    if edit.name == v.profile_name { return Review { result: "duplicate" } }
+    for item in v.profiles {
+        if item.name == edit.name { return Review { result: "duplicate" } }
+    }
+    match validate(edit.age, edit.span) {
+        1 => Review { result: "age" }
+        2 => Review { result: "span" }
+        3 => Review { result: "order" }
+        _ => Review { result: "ok" }
+    }
+}
+
+priv fn review_activity(edit: TableEdit) -> Review {
+    if !safe_label(edit.name) { return Review { result: "name" } }
+    if edit.minutes < 1 || edit.minutes > 1440 { return Review { result: "minutes" } }
+    Review { result: "ok" }
+}
