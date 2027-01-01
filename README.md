@@ -53,8 +53,9 @@ Available in English, Spanish, French, Portuguese, and Japanese. See the
 ## Private by design
 
 No account or birth date is needed. Profiles stay on your device by default;
-the browser stores its tables separately from the Mac and terminal. Browser
-backups can be protected with a passphrase. Learn about
+the browser stores its tables separately from the Mac and terminal. On a Mac the
+app and terminal encrypt the saved file with AES-256 and keep the key in your
+login Keychain. Browser backups can be protected with a passphrase. Learn about
 [storage and transfers](WEB.md).
 
 Each year is shown as 52 weeks. Your estimate is a prompt for reflection,

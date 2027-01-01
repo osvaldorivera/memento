@@ -179,12 +179,6 @@ window.MESTO_I18N.phrases = {
   "Navegador",
   "ブラウザ"
  ],
- "Open your table in the browser or add it to the Dock. Keep an encrypted cloud copy and continue offline.": [
-  "Abre la tabla en el navegador o desde el Dock. Guarda una copia cifrada en la nube y trabaja sin conexión.",
-  "Ouvrez le tableau dans le navigateur ou le Dock. Gardez une copie chiffrée en ligne et continuez hors connexion.",
-  "Abra a tabela no navegador ou no Dock. Salve uma cópia criptografada na nuvem e continue offline.",
-  "ブラウザや Dock から表を開けます。暗号化したコピーをクラウドに保存し、オフラインでも使えます。"
- ],
  "Mac desktop": [
   "Escritorio Mac",
   "Bureau Mac",
@@ -364,12 +358,6 @@ window.MESTO_I18N.phrases = {
   "Dans Safari sous macOS Sonoma ou ultérieur, choisissez Fichier → Ajouter au Dock. Ouvrez l’app depuis le Dock avant de la configurer. Transférez une sauvegarde chiffrée via Mes données. Attendez la confirmation avant de passer hors ligne.",
   "No Safari no macOS Sonoma ou posterior, escolha Arquivo → Adicionar ao Dock. Abra pelo Dock antes de configurar. Transfira um backup criptografado em Meus dados. Aguarde a confirmação antes de ficar offline.",
   "macOS Sonoma 以降の Safari で「ファイル」→「Dock に追加」を選び、設定前に Dock から開きます。移行には「マイデータ」の暗号化バックアップを使い、オフライン準備完了の表示を待ってください。"
- ],
- "For an encrypted cloud copy, open My data → Enable cloud saves. Your key stays in the browser. Keep a passphrase-protected backup in case you lose this device.": [
-  "Activa la nube en Mis datos. La clave queda en el navegador. Conserva una copia con contraseña por si pierdes el dispositivo.",
-  "Activez la sauvegarde en ligne dans Mes données. La clé reste dans le navigateur. Gardez une copie protégée en cas de perte.",
-  "Ative a nuvem em Meus dados. A chave fica no navegador. Guarde um backup com senha se perder o aparelho.",
-  "マイデータでクラウド保存を有効にできます。鍵はブラウザに残ります。端末の紛失に備え、パスフレーズで保護したコピーを保管してください。"
  ],
  "Mac downloads": [
   "Descargas para Mac",
@@ -575,29 +563,11 @@ window.MESTO_I18N.phrases = {
   "memento na web",
   "ウェブ版 memento"
  ],
- "Cloud saves are optional. The app uses a secure HTTPS connection and encrypts table contents on your device. The server receives ciphertext, a revision, an expiry and a hashed identifier. The key that opens the table stays in your browser. An encrypted, HttpOnly session cookie connects this browser to its cloud copy. It contains a random identifier and expiry. The service can observe request timing, IP addresses and data size. The app caches public files for offline use. If local storage is unavailable, temporary changes last only for this session. Private browsing, storage cleanup or clearing site data can remove saved tables.": [
-  "La nube es opcional. El navegador cifra la tabla antes de enviarla por HTTPS. El servidor recibe datos cifrados, revisión, caducidad e identificador con hash. La clave queda en el navegador. Una cookie HttpOnly cifrada contiene un identificador aleatorio y caducidad. El servicio puede ver IP, hora y tamaño. La app guarda archivos públicos para uso sin conexión. Los cambios temporales se pierden al salir. El modo privado o la limpieza pueden borrar datos.",
-  "Sauvegarde en ligne facultative. Le navigateur chiffre avant l’envoi HTTPS. Le serveur reçoit les données chiffrées, la révision, l’expiration et un identifiant haché. La clé reste dans le navigateur. Un cookie HttpOnly chiffré contient un identifiant aléatoire et une expiration. Le service peut voir IP, horaires et taille. Les fichiers publics sont mis en cache pour le mode hors ligne. Les changements temporaires disparaissent à la fermeture. Le mode privé ou le nettoyage peut effacer les données.",
-  "A nuvem é opcional. O navegador criptografa antes de enviar por HTTPS. O servidor recebe dados criptografados, revisão, validade e identificador com hash. A chave fica no navegador. Um cookie HttpOnly criptografado contém um identificador aleatório e validade. O serviço pode ver IP, horários e tamanho. Arquivos públicos ficam em cache para uso offline. Mudanças temporárias somem ao sair. Modo privado ou limpeza podem apagar dados.",
-  "クラウドは任意です。端末で暗号化し HTTPS で暗号文、版番号、期限、ハッシュ化した識別子を送ります。鍵はブラウザに残ります。暗号化した HttpOnly Cookie にはランダムな識別子と期限が入ります。サービスは IP、時刻、サイズを確認できます。公開ファイルをオフライン用に保存します。一時変更は終了時に消え、プライベートモードやデータ消去で表が失われる場合があります。"
- ],
  "Use My data to erase local profiles or download a passphrase-encrypted backup. Safari and the Dock app keep separate storage. Move tables by restoring that backup. Lost passphrases cannot be recovered. PNG and CSV exports are unencrypted.": [
   "En Mis datos puedes borrar perfiles o descargar una copia cifrada para transferir entre Safari y el Dock. No podemos recuperar contraseñas. PNG y CSV no están cifrados.",
   "Mes données permet d’effacer les profils ou de transférer une sauvegarde chiffrée entre Safari et le Dock. Les mots de passe perdus sont irrécupérables. PNG et CSV ne sont pas chiffrés.",
   "Em Meus dados, apague perfis ou transfira um backup criptografado entre Safari e Dock. Senhas perdidas não podem ser recuperadas. PNG e CSV não são criptografados.",
   "「マイデータ」で削除や暗号化バックアップができます。Safari と Dock は別保存のため移行に使います。パスフレーズは復元できません。PNG と CSV は暗号化されません。"
- ],
- "Cloud retention": [
-  "Retención en la nube",
-  "Conservation en ligne",
-  "Retenção na nuvem",
-  "クラウド保存期間"
- ],
- "Access expires 180 days after the last successful write. Expired records are pruned during later writes. Use My data → Delete cloud copy while connected to remove the active server record. Clearing browser data alone can lose the key and cookie without deleting that record. Provider backups may persist under the host’s retention policy.": [
-  "El acceso vence 180 días después del último guardado. Los registros vencidos se limpian al guardar. Elimina la copia desde Mis datos con conexión. Borrar el navegador puede eliminar tu clave sin borrar la copia. El proveedor puede conservar respaldos según su política.",
-  "Accès pendant 180 jours après la dernière écriture. Les enregistrements expirés sont supprimés lors des écritures suivantes. Supprimez la copie dans Mes données en ligne. Effacer le navigateur peut perdre la clé sans effacer la copie. Les sauvegardes du fournisseur suivent sa politique.",
-  "O acesso vence 180 dias após o último salvamento. Registros vencidos são removidos em gravações posteriores. Exclua a cópia em Meus dados com conexão. Limpar o navegador pode apagar a chave sem apagar a cópia. Backups do provedor seguem a política dele.",
-  "最終保存から180日で期限切れとなり、その後の書き込み時に削除されます。オンラインで「マイデータ」から削除してください。ブラウザの消去で鍵だけ失うことがあります。事業者のバックアップは規定に従い残る場合があります。"
  ],
  "On this website": [
   "Este sitio",
@@ -713,12 +683,6 @@ window.MESTO_I18N.phrases = {
   "Abrindo tabela…",
   "表を開いています…"
  ],
- "Cloud saves": [
-  "Nube",
-  "Cloud",
-  "Nuvem",
-  "クラウド"
- ],
  "Install memento": [
   "Instalar memento",
   "Installer memento",
@@ -760,12 +724,6 @@ window.MESTO_I18N.phrases = {
   "Sauvegarder ou restaurer",
   "Backup ou restauração",
   "バックアップと復元"
- ],
- "Enable cloud saves": [
-  "Activar guardado en la nube",
-  "Activer la sauvegarde en ligne",
-  "Ativar salvamento na nuvem",
-  "クラウド保存を有効にする"
  ],
  "Sync now": [
   "Sincronizar",
@@ -862,12 +820,6 @@ window.MESTO_I18N.phrases = {
   "Installer",
   "Instalar app",
   "インストール"
- ],
- "Check cloud": [
-  "Revisar nube",
-  "Vérifier le cloud",
-  "Ver nuvem",
-  "クラウドを確認"
  ],
  "Use profile": [
   "Usar perfil",
@@ -976,12 +928,6 @@ window.MESTO_I18N.phrases = {
   "Effacer les tableaux",
   "Apagar tabelas",
   "表を消去"
- ],
- "Permanently erase all profiles here and their connected cloud copy? Downloaded backups remain.": [
-  "¿Borrar definitivamente todos los perfiles y su copia en la nube? Las copias descargadas se conservarán.",
-  "Effacer définitivement les profils et leur copie en ligne ? Les sauvegardes téléchargées seront conservées.",
-  "Apagar todos os perfis e sua cópia na nuvem para sempre? Os backups baixados serão mantidos.",
-  "すべてのプロフィールと連携するクラウドのコピーを完全に削除しますか？ダウンロード済みのバックアップは残ります。"
  ],
  "Only this sample will change.": [
   "Solo cambia este ejemplo.",
@@ -1408,12 +1354,6 @@ window.MESTO_I18N.phrases = {
   "Changer de langue recharge ce tableau temporaire. Les modifications non enregistrées seront perdues. Continuer ?",
   "Mudar de idioma recarrega esta tabela temporária. As alterações não salvas serão perdidas. Continuar?",
   "言語を変更すると一時的な表が再読み込みされ、未保存の変更が失われます。続けますか？"
- ],
- "Your language choice stays in this browser. It is separate from your profiles and cloud backups.": [
-  "Tu elección de idioma se guarda en este navegador, aparte de los perfiles y las copias en la nube.",
-  "La langue choisie reste dans ce navigateur, séparément de vos profils et sauvegardes en ligne.",
-  "O idioma escolhido fica neste navegador, separado dos perfis e dos backups na nuvem.",
-  "選択した言語はこのブラウザにのみ保存されます。プロフィールやクラウドのバックアップには含まれません。"
  ],
  "Permanently erase all profiles on this device? Downloaded backups remain.": [
   "¿Borrar todos los perfiles de este dispositivo? Se conservarán las copias descargadas.",

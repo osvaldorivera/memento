@@ -4,7 +4,7 @@ import {extname} from 'node:path';
 export function coverage(target=0){
   const counts={blood:0,js:0,swift:0,css:0,html:0,glsl:0};
   const files=['index.html','style.css','page.js','native.js','i18n/runtime.js'];
-  const excluded=new Set(['core/package.blood','web/cloud.js','hourglass/three.min.js']);
+  const excluded=new Set(['core/package.blood','hourglass/three.min.js']);
   for(const dir of ['core','web','macos','hourglass']){
     for(const name of readdirSync(dir,{recursive:true})){
       const file=dir+'/'+name;

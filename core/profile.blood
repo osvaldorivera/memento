@@ -172,14 +172,33 @@ priv fn parse_profile(raw: str) -> Option<Profile> {
     .Some(move p)
 }
 
-priv fn read_profile(dir: str) -> Option<Profile> needs { std.sys.Fs } {
+priv fn read_profile(dir: str) -> Option<Profile> needs { std.sys.Fs, std.sys.Process } {
     let path = std.path.join(dir, "profile.json")
     if !(std.sys.Fs.exists(path) ?? true) { return .Some(snapshot(View {})) }
-    parse_profile(std.sys.Fs.read_text(path) ?? "")
+    let .Some(raw) = (try std.sys.Fs.read(path)).ok() else { return .None }
+    let .Some(text) = open_profile(raw) else { return .None }
+    parse_profile(text)
+}
+
+/// Encrypt a valid profile saved by an earlier version. Failure leaves it untouched.
+priv fn seal_existing(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Random } {
+    let path = std.path.join(dir, "profile.json")
+    if !keychain_available() || !(std.sys.Fs.exists(path) ?? false) { return }
+    let .Some(found) = (try std.sys.Fs.read(path)).ok() else { return }
+    if is_sealed(found) { return }
+    let .Some(lock) = (try std.sys.Fs.lock_path(std.path.join(dir, "profile.lock"))).ok() else { return }
+    defer std.sys.Fs.Lock.release(move lock)
+    // Another client may have saved while this one waited for the lock.
+    let .Some(raw) = (try std.sys.Fs.read(path)).ok() else { return }
+    if is_sealed(raw) { return }
+    let .Some(text) = open_profile(raw) else { return }
+    if parse_profile(text).is_none() { return }
+    let .Some(sealed) = seal_profile(text) else { return }
+    if (try std.sys.Fs.write_atomic(path, sealed)).is_err() { return }
 }
 
 /// Reject stale edits while holding the same lock for every client.
-priv fn commit(dir: str, desired: Profile, capacity: u64 = std.u64.MAX) -> Option<Profile> needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn commit(dir: str, desired: Profile, capacity: u64 = std.u64.MAX) -> Option<Profile> needs { std.sys.Fs, std.sys.Process, std.sys.Random } fails { std.sys.IoError } {
     if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, 448)? }
     let lock = std.sys.Fs.lock_path(std.path.join(dir, "profile.lock"))?
     defer std.sys.Fs.Lock.release(move lock)
@@ -192,11 +211,17 @@ priv fn commit(dir: str, desired: Profile, capacity: u64 = std.u64.MAX) -> Optio
     // Never change disk state when the caller cannot receive the result.
     let encoded = std.json.encode(saved)
     if encoded.len() > capacity { return .None }
-    std.sys.Fs.write_atomic(std.path.join(dir, "profile.json"), encoded)?
+    let path = std.path.join(dir, "profile.json")
+    if keychain_available() {
+        let .Some(sealed) = seal_profile(encoded) else { return .None }
+        std.sys.Fs.write_atomic(path, sealed)?
+    } else {
+        std.sys.Fs.write_atomic(path, encoded)?
+    }
     .Some(move saved)
 }
 
-priv fn persist(mut v: View, dir: str) -> bool needs { std.sys.Fs } {
+priv fn persist(mut v: View, dir: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Random } {
     let .Some(saved) = commit(dir, snapshot(v)) ?? .None else { return false }
     apply_profile(mut v, saved)
     true

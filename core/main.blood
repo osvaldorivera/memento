@@ -187,7 +187,7 @@ priv fn chart(v: View, cols: i32, color: bool) -> str {
     out
 }
 
-priv fn terminal() -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+priv fn terminal() -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Random } fails { std.sys.IoError } {
     let args = std.os.args()
     let v = View {}
     let locale = std.sys.Env.var("MEMENTO_LANG") ?? std.sys.Env.var("LC_ALL") ?? std.sys.Env.var("LANG") ?? "en"
@@ -204,6 +204,7 @@ priv fn terminal() -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Stdio, std.sy
     }
     let .Some(user) = std.sys.home_dir() else { return 1 }
     let dir = std.sys.Env.var("MEMENTO_DIR") ?? std.path.join(user, ".memento")
+    seal_existing(dir)
     let .Some(initial) = read_profile(dir) else {
         std.sys.Stdio.eprintln("${word(v.lang, "Cannot read the memento profile.")} $dir/profile.json")
         return 1
@@ -272,7 +273,7 @@ priv fn terminal() -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Stdio, std.sy
 }
 
 pub fn main() -> u8 needs { std.os.Libc } {
-    provide { std.sys.SystemEnv, std.sys.SystemStdio, std.sys.Tty.Live, std.sys.Poll.Live, std.sys.SystemFs, std.sys.Clock.Live } {
+    provide { std.sys.SystemEnv, std.sys.SystemStdio, std.sys.Tty.Live, std.sys.Poll.Live, std.sys.SystemFs, std.sys.Clock.Live, std.sys.SystemProcess, std.sys.Random.Live } {
         terminal() ?? 1
     }
 }

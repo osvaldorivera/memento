@@ -50,6 +50,5 @@ Never package a personal profile. The release command uses isolated fixtures.
   and dark wallpapers. Disconnect the active display. Confirm visibility,
   login startup, Reveal desktop icons, quit, save panels and browser launch.
 - Verify the desktop and terminal share settings. Confirm a web edit stays
-  separate. With a fictional profile, enable cloud saves, edit while offline,
-  reconnect and verify deletion. Inspect and replay without changing the
+  separate. Inspect and replay without changing the
   saved revision or the present boundary.

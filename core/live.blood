@@ -7,7 +7,7 @@ priv fn restore(fd: std.os.Fd, mode: std.sys.TtyMode) needs { std.sys.Tty, std.s
     }
 }
 
-priv fn live(mut v: View, color: bool, iterm: bool, dir: str, today: std.time.Date) needs { std.os.Libc, std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Fs } fails { std.sys.IoError } {
+priv fn live(mut v: View, color: bool, iterm: bool, dir: str, today: std.time.Date) needs { std.os.Libc, std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Fs, std.sys.Process, std.sys.Random } fails { std.sys.IoError } {
     let poller = std.sys.Poll.open()?
     defer { if (try std.sys.Poll.close(mut poller)).is_err() { std.sys.Stdio.eprintln("Could not close input poller.") } }
     std.sys.Poll.register(mut poller, 0, std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
@@ -23,21 +23,27 @@ priv fn live(mut v: View, color: bool, iterm: bool, dir: str, today: std.time.Da
     let height: i32 = 0
     let dirty = true
     let ticks: u64 = 0
+    // Decrypting asks the Keychain, so only do it when the file's bytes change.
+    let seen: Vec<u8> = []
     while !keys.quit {
         ticks += 1
         if ticks % 7 == 0 {
-            if read_profile(dir) is .Some(p) {
-                if p.revision != v.revision {
-                    apply_profile(mut v, p)
-                    keys.notice = "Profile updated"
-                    dirty = true
-                } else if keys.notice == "Profile unavailable" {
-                    keys.notice = ""
+            let stored = std.sys.Fs.read(std.path.join(dir, "profile.json")) ?? []
+            if stored != seen {
+                seen = move stored
+                if read_profile(dir) is .Some(p) {
+                    if p.revision != v.revision {
+                        apply_profile(mut v, p)
+                        keys.notice = "Profile updated"
+                        dirty = true
+                    } else if keys.notice == "Profile unavailable" {
+                        keys.notice = ""
+                        dirty = true
+                    }
+                } else if keys.notice != "Profile unavailable" {
+                    keys.notice = "Profile unavailable"
                     dirty = true
                 }
-            } else if keys.notice != "Profile unavailable" {
-                keys.notice = "Profile unavailable"
-                dirty = true
             }
         }
         let size = (try std.sys.Tty.winsize(fd)).ok()

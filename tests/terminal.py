@@ -39,6 +39,11 @@ def check_grid(frame, weeks, cols, rows):
     assert count == weeks, (count, weeks)
 
 
+def load_profile(directory):
+    return json.loads(subprocess.check_output(['./memento','--profile'],
+                                              env=dict(os.environ, MEMENTO_DIR=directory)))
+
+
 def exercise(exit_key):
     master, slave = os.openpty()
     before = termios.tcgetattr(slave)
@@ -62,8 +67,7 @@ def exercise(exit_key):
         assert 'Reading' in read(master, b'Quit')
         os.write(master, b'c')
         read(master, b'Quit')
-        with open(os.path.join(directory,'profile.json'), encoding='utf-8') as profile:
-            assert json.load(profile)['theme'] == 'passive-blue'
+        assert load_profile(directory)['theme'] == 'passive-blue'
         resize(slave, 38, 12)
         short = read(master, b'Task')
         assert 'Reading' in short
@@ -103,8 +107,7 @@ def exercise(exit_key):
         family = read(master, b'Quit')
         assert 'Age 45' in family
         check_grid(family, 4940, 100, 28)
-        with open(os.path.join(directory,'profile.json'), encoding='utf-8') as profile:
-            saved = json.load(profile)
+        saved = load_profile(directory)
         assert saved['active_profile'] == 'Family' and not saved['activities']
         assert len(saved['profiles']) == 2
         os.write(master, exit_key)

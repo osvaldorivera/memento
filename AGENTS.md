@@ -11,9 +11,10 @@ Keep week accounting, activity projections, navigation and geometry in Blood.
 Make activities easy to compare and export. Never collect birth dates, telemetry
 or health data. Keep the estimate disclaimer and motion controls accessible.
 Use lowercase memento for all naming and avoid spaces in distributed filenames.
-The desktop and terminal share the Blood profile in ~/.memento/profile.json.
+The desktop and terminal share the Blood profile in ~/.memento/profile.json,
+AES-256-GCM encrypted on macOS with its key in the login Keychain.
 The public web app uses the same Blood schema in isolated encrypted IndexedDB.
-Keep plaintext personal data out of cookies, network requests, logs and offline caches. Cloud saves require opt-in, HTTPS and client-side encryption.
+Keep plaintext personal data out of cookies, network requests, logs and offline caches.
 Read WEB.md and keep the separate storage and transfer rules visible. Keep desktop
 coverage reversible. Use workspace MEMENTO_DIR overrides for development data.
 Use blood-red by default and keep the present marker red in both themes. Share

@@ -1,0 +1,59 @@
+namespace memento
+
+// profile.json on a Mac is this identifier, a 12-byte nonce, then AES-256-GCM
+// ciphertext and tag. Older plaintext JSON is still read and then sealed.
+priv const SEAL_MAGIC: str = "memento-sealed1\n"
+
+// Prints the key held in the login Keychain; with "create", makes a missing one first.
+// `security` receives a new key on stdin so it never appears in a process list.
+priv const KEY_SCRIPT: str = "s=observer.memento.profile
+get() { /usr/bin/security find-generic-password -s $$s -a key -w 2>/dev/null; }
+k=$$(get); r=$$?
+if [ $$r = 44 ] && [ \"$$1\" = create ]; then
+  n=$$(/usr/bin/openssl rand -hex 32) && printf 'add-generic-password -s %s -a key -l memento -w %s\\n' $$s $$n | /usr/bin/security -i >/dev/null 2>&1
+  k=$$(get)
+fi
+[ $${#k} = 64 ] && printf %s $$k"
+
+// Systems without the macOS Keychain keep the profile as plaintext.
+priv fn keychain_available() -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists("/usr/bin/security") ?? false
+}
+
+priv fn is_sealed(raw: [u8]) -> bool {
+    let magic = std.bytes.of_str(SEAL_MAGIC)
+    raw.len() >= magic.len() && raw[0..magic.len()] == magic[0..magic.len()]
+}
+
+priv fn profile_key(mode: str) -> Option<[u8; 32]> needs { std.sys.Process } {
+    let command = std.sys.command("/bin/sh")
+    command.args.push("-c")
+    command.args.push(KEY_SCRIPT.clone())
+    command.args.push("memento")
+    command.args.push(mode.clone())
+    let .Some(output) = (try std.sys.Process.run(command)).ok() else { return .None }
+    .Some(std.crypto.sha256(output.stdout))
+}
+
+priv fn open_profile(raw: [u8]) -> Option<str> needs { std.sys.Process } {
+    if !is_sealed(raw) { return (try std.text.from_utf8_slice(raw)).ok() }
+    let start = std.bytes.of_str(SEAL_MAGIC).len()
+    let body = start + std.crypto.AEAD_NONCE_LEN
+    if raw.len() < body { return .None }
+    let .Some(key) = profile_key("read") else { return .None }
+    let plain = std.bytes.Bytes.new()
+    if (try std.crypto.aes_gcm_open(key, raw[start..body], std.bytes.of_str(SEAL_MAGIC), raw[body..raw.len()], mut plain)).is_err() { return .None }
+    (try std.text.from_utf8_slice(plain.view_of())).ok()
+}
+
+priv fn seal_profile(plain: str) -> Option<Vec<u8>> needs { std.sys.Process, std.sys.Random } {
+    let .Some(key) = profile_key("create") else { return .None }
+    let .Some(nonce) = (try std.sys.Random.bytes(std.crypto.AEAD_NONCE_LEN)).ok() else { return .None }
+    let sealed = std.bytes.Bytes.new()
+    if (try std.crypto.aes_gcm_seal(key, nonce, std.bytes.of_str(SEAL_MAGIC), std.bytes.of_str(plain), mut sealed)).is_err() { return .None }
+    let out = std.bytes.Bytes.new()
+    out.push_str(SEAL_MAGIC)
+    out.push_bytes(nonce)
+    out.push_bytes(sealed.view_of())
+    .Some(std.bytes.Bytes.into_vec(move out))
+}

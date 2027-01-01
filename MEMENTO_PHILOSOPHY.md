@@ -32,7 +32,7 @@ a surface for casually editing the past.
 - Activity totals are rough time-equivalents, not claims about particular weeks
   or dates. Keep them clearly labeled and easy to compare or export.
 
-The web app must never upload a plaintext table or a decryption key. Cloud saves require explicit opt-in. Send authenticated ciphertext over HTTPS only.
+The web app must never upload a table or a decryption key.
 Use the same Blood rules on every host. The web app keeps its own encrypted
 device storage. Show when the sample or a temporary session is active.
 Require explicit review before replacing or erasing profiles.

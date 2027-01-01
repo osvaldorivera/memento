@@ -100,6 +100,21 @@ menu('select','Loved one 40',squared.revision);
 assert.equal(run('./memento').active_profile,'Loved one 40');
 console.log('PASS: desktop menu edits preserve age and reject stale or unauthorized changes');
 const path=dir+'/profile.json';
+const stored=()=>readFileSync(path);
+const sealed=()=>stored().subarray(0,16).toString()==='memento-sealed1\n';
+assert.ok(sealed()&&!stored().includes('active_profile'));
+const plain=run('./memento');
+for(const [exe,options] of [['./memento',['--profile']],[engine,['--profile']]]){
+  writeFileSync(path,JSON.stringify(plain));
+  assert.deepEqual(JSON.parse(execFileSync(exe,options,{env,input:'',encoding:'utf8'})),plain);
+  assert.ok(sealed());
+}
+const tampered=stored(); tampered[tampered.length-1]^=1;
+writeFileSync(path,tampered);
+assert.throws(()=>run('./memento'));
+assert.throws(()=>run(engine,plain));
+assert.deepEqual(stored(),tampered);
+console.log('PASS: saved profiles are encrypted, old plaintext is migrated and tampering is refused');
 writeFileSync(path,'bad');
 assert.throws(()=>run('./memento'));
 assert.throws(()=>run(engine));

@@ -23,7 +23,7 @@ priv fn graphics_preference(dir: str, request: str) -> str needs { std.sys.Fs } 
 // The caller supplies the store directory, never a path from WebKit.
 // Positive results are byte counts. Negative results distinguish rejected
 // requests (-2), conflicts (-3), and I/O failures (-1).
-priv fn native_request(dir: str, action: i32, input: str, mut dest: [u8]) -> i32 needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+priv fn native_request(dir: str, action: i32, input: str, mut dest: [u8]) -> i32 needs { std.sys.Fs, std.sys.Process, std.sys.Random } fails { std.sys.IoError, std.Malformed } {
     if dir.is_empty() || input.len() > 1048576 { return -2 }
     if action == 3 {
         if dest.len() < 4 { return -2 }
@@ -34,6 +34,7 @@ priv fn native_request(dir: str, action: i32, input: str, mut dest: [u8]) -> i32
     }
     let result = match action {
         0 => {
+            seal_existing(dir)
             let .Some(profile) = read_profile(dir) else { return -1 }
             profile.clone()
         }
@@ -63,7 +64,7 @@ priv fn native_request(dir: str, action: i32, input: str, mut dest: [u8]) -> i32
 pub fn native_store(path: [u8], action: i32, raw: [u8], mut dest: [u8]) -> i32 {
     let .Some(directory) = (try std.text.from_utf8_slice(path)).ok() else { return -2 }
     let .Some(input) = (try std.text.from_utf8_slice(raw)).ok() else { return -2 }
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Random.Live } {
         native_request(directory, action, input, mut dest) ?? -1
     }
 }
